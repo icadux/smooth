@@ -49,7 +49,9 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
-                let from = matches!(w, What::Windows(_)).then_some(at.from);
+                // The list of outputs opens over its own island, wherever that is on the bar.
+                let own = w == What::Quick(Quick::Sound) && at.slot == Slot::Bar(smooth_core::config::Island::Sound);
+                let from = (own || matches!(w, What::Windows(_))).then_some(at.from);
                 self.open(w, Some(at.monitor), from)
             }
             Act::Toggle(w) => {
@@ -468,10 +470,16 @@ impl App {
     }
     fn swap_sound(&mut self, at: At) {
         use crate::ui::g;
-        use smooth_core::sound::{next, Next};
+        use smooth_core::sound::{guess, next, Next, Output};
+        if self.st.cfg.bar.sound_pair.len() < 2 {
+            let all: Vec<_> = self.st.sound.devices.iter().map(|d| (Output { id: d.id.clone(), name: d.name.clone() }, d.headphones)).collect();
+            if let Some(two) = guess(&self.st.sound.device, &all) {
+                self.set(|c| c.bar.sound_pair = two);
+            }
+        }
         let present: Vec<&str> = self.st.sound.devices.iter().map(|d| d.id.as_str()).collect();
         match next(&self.st.cfg.bar.sound_pair, &self.st.sound.device, &present) {
-            Next::Choose => self.open(What::Quick(Quick::Sound), Some(at.monitor), None),
+            Next::Choose => self.act(Act::Open(What::Quick(Quick::Sound)), at),
             Next::Missing(name) => self.brief(g::MUTE, tr("{} not found").replace("{}", &name), None),
             Next::To(id) => {
                 let head = self.st.sound.devices.iter().any(|d| d.id == id && d.headphones);

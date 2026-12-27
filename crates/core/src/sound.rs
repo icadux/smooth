@@ -28,6 +28,15 @@ pub fn next(pair: &[Output], now: &str, present: &[&str]) -> Next {
     }
 }
 
+/// The two when nobody has chosen them: what plays now and the only output of the other kind, a headset or not.
+/// `present`: each output, and whether it is worn on the head.
+pub fn guess(now: &str, present: &[(Output, bool)]) -> Option<Vec<Output>> {
+    let (a, head) = present.iter().find(|(o, _)| o.id == now)?;
+    let mut other = present.iter().filter(|(_, h)| h != head);
+    let (b, _) = other.next()?;
+    other.next().is_none().then(|| vec![a.clone(), b.clone()])
+}
+
 /// Add an output to the two, or take it out. The one added first makes room.
 pub fn toggle(pair: &mut Vec<Output>, o: Output) {
     if pair.iter().any(|p| p.id == o.id) {
@@ -66,6 +75,15 @@ mod tests {
         assert_eq!(next(&pair, "tv", &all), Next::To("desk".into()));
         assert_eq!(next(&pair, "desk", &["desk"]), Next::Missing("name head".into()));
         assert_eq!(next(&pair[..1], "desk", &all), Next::Choose);
+    }
+    #[test]
+    fn the_two_can_be_guessed() {
+        let all = [(o("desk"), false), (o("voice"), true), (o("game"), true)];
+        assert_eq!(guess("voice", &all), Some(vec![o("voice"), o("desk")]));
+        assert_eq!(guess("desk", &all), None, "which of the two headsets is not known");
+        assert_eq!(guess("desk", &all[..2]), Some(vec![o("desk"), o("voice")]));
+        assert_eq!(guess("voice", &all[1..]), None);
+        assert_eq!(guess("gone", &all), None);
     }
     #[test]
     fn a_player_and_its_program() {
