@@ -279,6 +279,8 @@ impl App {
             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
             _ => None,
         };
+        // The sound in the pill has a card of its own.
+        let sound = matches!(hit, Some((_, Slot::Bar(Island::Pill), Some(_)))) && self.st.pill() == Pill::Media;
         if self.soft {
             let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.panel().and_then(crate::overlay::panel_owner) == Some(i)));
             match (&windows, self.panel()) {
@@ -288,16 +290,19 @@ impl App {
                     self.cancel(Tick::Unhover);
                     self.after(Tick::Tip, 60);
                 }
+                (_, Some(What::Player)) if sound => self.cancel(Tick::Unhover),
                 _ if over_it => self.cancel(Tick::Unhover),
                 _ => self.after(Tick::Unhover, 260),
             }
-            if windows.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
+            if sound && self.panel() != Some(&What::Player) {
+                self.after(Tick::Tip, 60);
+            } else if windows.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
                 self.after(Tick::Tip, rest);
             }
         } else if self.shown.panel.is_none() && matches!(spot, Some((Act::Open(What::Shot), _))) {
             // Long enough for a pointer that only passes by.
             self.after(Tick::Tip, 140);
-        } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
+        } else if (sound || windows.is_some()) && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
             self.after(Tick::Tip, rest);
         }
     }
@@ -323,6 +328,12 @@ impl App {
                 }
                 return;
             }
+        }
+        if slot == Slot::Bar(Island::Pill) && self.st.pill() == Pill::Media {
+            if self.soft || self.shown.panel.is_none() {
+                self.open_soft(What::Player, mon, r);
+            }
+            return;
         }
         if matches!(s.act, Act::Open(What::Shot)) && self.shown.panel.is_none() {
             return self.open_soft(What::Shot, mon, r);
@@ -465,6 +476,10 @@ impl App {
                         Act::App(id) if slot == Slot::Bar(Island::Apps) && self.st.cfg.bar.middle_click_closes => self.act(Act::CloseApp(id), at),
                         Act::App(id) => self.act(Act::NewWindow(id), at),
                         Act::Window(w) => self.act(Act::CloseWindow(w), at),
+                        Act::Toggle(What::Home) if slot == Slot::Bar(Island::Pill) && self.st.track.as_ref().is_some_and(|t| t.playing) => {
+                            let app = self.st.track.as_ref().map(|t| t.app.clone()).unwrap_or_default();
+                            let _ = self.to.audio.send(audio::Cmd::AppMute(app));
+                        }
                         Act::SwapSound if matches!(slot, Slot::Bar(_)) => self.act(Act::Mute, at),
                         _ => {}
                     },
@@ -616,6 +631,19 @@ impl App {
             let steps = self.notches(delta);
             if steps != 0 {
                 self.timer_step(steps as i64);
+            }
+            return;
+        }
+        // Over something that plays the wheel is for that alone.
+        let app = match place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, _)| &s.act) {
+            Some(Act::App(id)) if slot == Slot::Bar(Island::Apps) => self.st.player_of(id).map(|p| p.app.clone()),
+            _ if slot == Slot::Bar(Island::Pill) || slot == Slot::Pop && self.panel() == Some(&What::Player) => self.st.track.as_ref().filter(|t| t.playing).map(|t| t.app.clone()),
+            _ => None,
+        };
+        if let Some(app) = app {
+            let steps = self.notches(delta);
+            if steps != 0 {
+                let _ = self.to.audio.send(audio::Cmd::AppStep(app, steps * 5));
             }
             return;
         }

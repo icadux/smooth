@@ -541,7 +541,7 @@ impl App {
             self.cancel(Tick::Stats);
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+        let home = self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Player));
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
@@ -587,7 +587,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Player)) { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -981,11 +981,17 @@ impl App {
                 // While a slider is being dragged it knows better.
                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
                 if !mine && st.sound != s {
+                    let one = s.turned.clone().filter(|t| st.sound.turned.as_ref() != Some(t));
                     let turned = st.sound.device == s.device && (st.sound.volume, st.sound.muted) != (s.volume, s.muted);
                     st.sound = s;
                     self.dirty |= topic::SOUND;
                     if turned && self.bubble.1.volume(Instant::now()) {
                         self.instead_of_bubble();
+                    }
+                    // Seen in the card anyway if that is open.
+                    if let Some(t) = one.filter(|_| self.panel() != Some(&What::Player)) {
+                        let name = self.st.app_name(&t.exe);
+                        self.brief(if t.muted { crate::ui::g::MUTE } else { crate::ui::g::SPEAKER }, name, Some(if t.muted { 0.0 } else { t.volume }));
                     }
                 }
             }
@@ -1728,6 +1734,8 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
+        // These show how loud each program is.
+        let _ = self.to.audio.send(audio::Cmd::Watch(matches!(what, What::Player | What::Windows(_))));
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
         self.soft = true;
@@ -1736,7 +1744,7 @@ impl App {
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         self.st.mixer = false;
-        let watch = matches!(w, What::Quick(Quick::Sound));
+        let watch = matches!(w, What::Quick(Quick::Sound) | What::Windows(_) | What::Player);
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {

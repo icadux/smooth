@@ -13,6 +13,8 @@ use smooth_platform::wins::Win;
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
+/// The volume under them.
+const VOLUME: f32 = 34.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -23,7 +25,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Windows(id) => {
             let n = st.windows_on(id, ctx.monitor).len().max(1);
             let cols = n.min(4) as f32;
-            let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
+            let keys = preview_player(st, id).map_or(0.0, |p| TRANSPORT + if st.session_of(&p.app).is_some() { VOLUME } else { 0.0 });
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
@@ -469,6 +471,10 @@ fn app_windows(ui: &mut Ui, id: &str) {
     let mut area = ui.p.area();
     let player = preview_player(st, id);
     if let Some(p) = player {
+        if st.session_of(&p.app).is_some() {
+            let line = area.cut_bottom(VOLUME).offset(0.0, -10.0).inset(16.0, 0.0);
+            super::player::volume(ui, line, &p.app);
+        }
         let keys = area.cut_bottom(TRANSPORT).offset(0.0, -10.0);
         let cmd = |b| Cmd::Preview(p.key, b);
         let toggle = if p.playing { Button::Pause } else { Button::Play };
@@ -551,7 +557,7 @@ mod tests {
         st.owner.insert(1, "Player".into());
         st.wins.push(Win { hwnd: 1, title: "Other.exe".into(), aumid: "Player.Id".into(), exe: r"C:\Apps\Player.exe".into(), pid: 1, minimized: false, monitor: 1 });
         for (key, app) in [(1, "Other.exe"), (2, "player.EXE")] {
-            st.players.push(Player { key, app: app.into(), playing: key == 1, can_play_pause: true, can_prev: false, can_next: false });
+            st.players.push(Player { key, app: app.into(), title: String::new(), artist: String::new(), playing: key == 1, can_play_pause: true, can_prev: false, can_next: false });
         }
         st
     }

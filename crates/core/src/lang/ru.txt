@@ -646,3 +646,7 @@ Conversations = Conversations
 Ask Claude = Ask Claude
 With your plan, through Claude Code = With your plan, through Claude Code
 Answering… = Answering…
+What is playing = What is playing
+10 seconds on = 10 seconds on
+10 seconds back = 10 seconds back
+Its volume cannot be changed here = Its volume cannot be changed here

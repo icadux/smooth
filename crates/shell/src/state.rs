@@ -49,6 +49,8 @@ pub enum What {
     Cache,
     /// Talking with Claude.
     Chat,
+    /// What makes a sound right now.
+    Player,
 }
 
 /// The conversations with Claude.
@@ -303,6 +305,8 @@ pub enum Act {
     RestartExplorer,
     CachePick(usize),
     Talk(Talk),
+    /// Go this many seconds on, or back.
+    Skip(f64),
     GameMode(bool),
     /// Change one of its settings, and act on it if it is on.
     GameSet(Change),
@@ -645,6 +649,19 @@ impl State {
         let under = |a: &str| id.strip_prefix(a).is_some_and(|r| r.starts_with('.'));
         let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
+    }
+    /// What a player plays through. If its name says nothing, it is the only one that makes a sound.
+    pub fn session_of(&self, app: &str) -> Option<&os::audio::Session> {
+        let all = &self.sound.sessions;
+        all.iter().find(|s| smooth_core::sound::plays(app, &s.exe)).or_else(|| {
+            let mut playing = all.iter().filter(|s| s.playing && !s.exe.is_empty());
+            playing.next().filter(|_| playing.next().is_none())
+        })
+    }
+    /// The player whose sound belongs to a button of the bar.
+    pub fn player_of(&self, id: &str) -> Option<&os::media::Player> {
+        let windows = self.wins.iter().filter_map(|w| Some((self.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
+        self.players.iter().filter(|p| p.playing).find(|p| smooth_core::tasks::media_owner(&p.app, windows.clone()) == Some(id))
     }
     pub fn app_name(&self, id: &str) -> String {
         if let Some(a) = self.app(id) {

@@ -650,3 +650,7 @@ Conversations = Conversas
 Ask Claude = Perguntar ao Claude
 With your plan, through Claude Code = Com o seu plano, pelo Claude Code
 Answering… = Respondendo…
+What is playing = O que está tocando
+10 seconds on = Avançar 10 segundos
+10 seconds back = Voltar 10 segundos
+Its volume cannot be changed here = O volume dele não muda por aqui

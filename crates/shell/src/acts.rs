@@ -435,6 +435,14 @@ impl App {
                 self.st.cache.freed = None;
                 self.dirty |= topic::VIEW;
             }
+            Act::Skip(by) => {
+                if let Some(t) = &mut self.st.track {
+                    let to = (t.now() + by).clamp(0.0, (t.duration - 1.0).max(0.0));
+                    (t.position, t.at) = (to, Instant::now());
+                    let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(to));
+                    self.dirty |= topic::MEDIA;
+                }
+            }
             Act::Talk(t) => self.chat_act(t),
             Act::GameMode(on) => self.game_mode(on, true),
             Act::GameSet(f) => {

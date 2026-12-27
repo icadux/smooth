@@ -83,6 +83,8 @@ pub enum Button {
 pub struct Player {
     pub key: u64,
     pub app: String,
+    pub title: String,
+    pub artist: String,
     pub playing: bool,
     pub can_play_pause: bool,
     pub can_prev: bool,
@@ -110,9 +112,12 @@ impl Transport {
         let info = self.session.GetPlaybackInfo()?;
         let c = info.Controls()?;
         let playing = info.PlaybackStatus()? == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+        let song = self.session.TryGetMediaPropertiesAsync().and_then(|a| a.join()).ok();
         Ok(Player {
             key: self.key,
             app: self.app.clone(),
+            title: song.as_ref().and_then(|s| s.Title().ok()).map(|t| t.to_string()).unwrap_or_default(),
+            artist: song.as_ref().and_then(|s| s.Artist().ok()).map(|t| t.to_string()).unwrap_or_default(),
             playing,
             can_play_pause: c.IsPlayPauseToggleEnabled()? || if playing { c.IsPauseEnabled()? } else { c.IsPlayEnabled()? },
             can_prev: c.IsPreviousEnabled()?,

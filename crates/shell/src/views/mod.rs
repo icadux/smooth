@@ -5,6 +5,7 @@ pub mod chat;
 pub mod clips;
 pub mod home;
 pub mod menu;
+pub mod player;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -69,6 +70,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
         What::Cache => tr("Clean up").into(),
+        What::Player => tr("What is playing").into(),
         What::Chat => tr("Conversation with Claude").into(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
     }
@@ -86,6 +88,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
         What::Cache => VIEW,
+        What::Player => MEDIA | PLAYERS | SOUND | ICONS,
         What::Chat => VIEW | EDIT | CHAT,
         What::Island(I::Sound) => SOUND,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
@@ -102,7 +105,7 @@ pub fn topics(w: &What) -> u32 {
         What::Switcher => VIEW | ICONS | EDIT,
         What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER,
-        What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
+        What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA | SOUND,
         What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
@@ -172,6 +175,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
         What::Chat => chat::size(st, ctx),
+        What::Player => player::size(st),
         What::Shot => clips::shot_size(st),
         What::Update => update::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
@@ -215,6 +219,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
         What::Chat => chat::draw(ui),
+        What::Player => player::draw(ui),
         What::Shot => clips::shot(ui),
         What::Update => update::draw(ui),
         What::Switcher => switcher::draw(ui),
