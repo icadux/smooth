@@ -56,7 +56,7 @@ its file is, or uninstalls it.
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
 this pace. The numbers come from what other programs keep on your computer: [T3 Code](https://github.com/pingdotgg/t3code)
-(every account you use in it), the Claude app, Claude Code, Codex, or [any file or address of your own](#limits-from-anywhere).
+(every account you use in it), the Claude app, Claude Code (which is also [asked directly](#privacy)), Codex, or [any file or address of your own](#limits-from-anywhere).
 
 **Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
 permission, and a click opens that thread. Off until you switch it on under *Notifications*.
@@ -126,7 +126,7 @@ The file is not signed, so Windows may warn about it the first time. To build it
 Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
 
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
-`%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand. They are only deleted if you say so.
+`%LOCALAPPDATA%\Smooth Custom`; `config.toml` can be edited by hand. They are only deleted if you say so.
 
 Needs Windows 11 on x64. So far it has run on one build of Windows, 26300.
 
@@ -152,9 +152,15 @@ time at rest comes from reading the load for the islands every two seconds, and 
 
 ## Privacy
 
-There is no telemetry and no account. One thing is on from the start, and can be switched off under *Settings → About*: a few times a
-day Smooth asks GitHub whether there is a new version. GitHub sees what it sees of every visitor, an address and the name of the program. Everything
-else talks to the network only once you switch it on:
+There is no telemetry and no account. Two things are on from the start:
+
+- A few times a day Smooth asks GitHub whether there is a new version. GitHub sees what it sees of every visitor, an address and the name of
+  the program. *Settings → About* has the switch.
+- If Claude Code is on this computer, Smooth has it report how much of your plan is used: once after the start, then at most every two minutes, and only
+  after you used Claude. Claude Code asks Anthropic for that with its own sign-in; Smooth never sees a key. *Settings → AI limits → Ask Claude Code*
+  has the switch.
+
+Everything else talks to the network only once you switch it on or use it:
 
 | | |
 |---|---|
@@ -163,6 +169,12 @@ else talks to the network only once you switch it on:
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
+| The chat with Claude | what you write there, to Anthropic, through Claude Code and with your plan |
+
+The chat gets no tools and sees none of your files. Its conversations are kept in `chats.json`, in the folder of the settings and not encrypted, and
+Claude Code keeps a copy of its own; deleting one removes both. The list beside it also shows the conversations of Claude Code on this computer. For
+that Smooth reads the beginning and the end of their files whenever the chat opens, and takes the name, the folder and the date. None of
+that is written down or sent anywhere.
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. The clipboard list, pictures included, is a folder on your computer and nothing else. It can be switched off, and
