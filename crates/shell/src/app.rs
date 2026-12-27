@@ -1226,6 +1226,12 @@ impl App {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
             }
+            Msg::ChosenCover(id, path) => {
+                self.set(move |c| {
+                    c.bar.games_covers.insert(id.clone(), path.clone());
+                });
+                self.open(What::Games, None, None);
+            }
             Msg::ChosenIcon(id, path) => self.set(move |c| {
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
@@ -1655,6 +1661,7 @@ impl App {
         if self.visible && (1..=300).contains(&secs) && util::idle_seconds() < 180 && !self.used.0.is_empty() {
             let id = self.used.0.clone();
             self.st.screen.add(self.st.today(), &id, secs);
+            self.st.screen.last.insert(id.clone(), util::to_local(now));
             self.unsaved.screen = true;
             self.after(Tick::Save, 60_000);
             self.dirty |= topic::SCREEN;

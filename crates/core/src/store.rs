@@ -91,9 +91,12 @@ pub struct OwnEvent {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ScreenTime {
     /// Day → app → seconds.
     pub days: BTreeMap<String, BTreeMap<String, i64>>,
+    /// App → when it was in front last, in local time.
+    pub last: BTreeMap<String, i64>,
 }
 
 impl ScreenTime {
@@ -101,6 +104,7 @@ impl ScreenTime {
         *self.days.entry(day.key()).or_default().entry(app.to_string()).or_default() += secs;
         let oldest = day.add(-60).key();
         self.days.retain(|k, _| *k >= oldest);
+        self.last.retain(|_, t| *t >= day.add(-60).at(0));
     }
     pub fn total(&self, day: Date) -> i64 {
         self.days.get(&day.key()).map_or(0, |d| d.values().sum())

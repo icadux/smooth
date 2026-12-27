@@ -136,8 +136,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 v.push(i(g::FOLDER, tr("Open file location"), Act::Url(x.place.clone())));
             }
             v.push(None);
-            v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
-            v.push(i(g::HIDE, tr("Take out of the folder"), super::quick::take_out(st, id)));
+            v.push(if st.cfg.bar.games_covers.contains_key(id) {
+                i(g::RESTART, tr("Original cover"), Act::ResetCover(id.clone()))
+            } else {
+                i(g::PICTURE, tr("Change the cover…"), Act::ChooseCover(id.clone()))
+            });
+            v.push(i(g::HIDE, tr("Do not show it with the games"), super::quick::take_out(st, id)));
             v
         }
         Menu::Tray(pid, key) => {

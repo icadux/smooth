@@ -9,8 +9,14 @@ those who use Smooth: what they will notice, in plain words.
 
 - An arrow on the bar can show every icon in the background, like the one of Windows. They leave the quick settings then. Turn it on
   under Settings → Bar → Islands.
-- A folder with the games of this PC: a click opens it, another one starts a game. It finds those of Steam, Epic, Riot, Xbox, GOG,
-  Ubisoft and Google Play Games. Turn on "Games" under Settings → Bar → Islands, choose which ones are in it, and add others as files.
+- A button for the games of this PC opens a shelf with their covers: the one you played last on top, ready to go on, the others below
+  it, with how long you played. It finds those of Steam, Epic, Riot, Xbox, GOG, Ubisoft and Google Play Games. Turn on "Games" under
+  Settings → Bar → Islands, choose which ones are in it, add others as files, and right-click one to give it another cover.
+  "Side by side" puts each game on the bar like an app instead.
+
+### Better
+
+- With the games on the bar, game mode is on their shelf instead of in the quick settings, and the button is lit while it is on.
 
 ## 0.7.0
 

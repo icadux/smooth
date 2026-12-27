@@ -52,6 +52,10 @@ impl App {
                 // The list of outputs opens over its own island, wherever that is on the bar.
                 let own = w == What::Quick(Quick::Sound) && at.slot == Slot::Bar(smooth_core::config::Island::Sound);
                 let from = (own || matches!(w, What::Windows(_))).then_some(at.from);
+                // What leads out of a panel above the bar opens in its place, and leads back there.
+                let near = |w: &What| matches!(w, What::Games | What::Tray | What::Quick(Quick::Games | Quick::Game | Quick::Tray));
+                let here = self.shown.panel.as_ref().filter(|p| at.slot == Slot::Pop && p.monitor == at.monitor && near(&p.what) && near(&w)).map(|p| p.from);
+                let from = from.or(here);
                 self.open(w, Some(at.monitor), from)
             }
             Act::Toggle(w) => {
@@ -109,6 +113,13 @@ impl App {
                 self.close(false);
                 jobs::add_game(&self.link);
             }
+            Act::ChooseCover(id) => {
+                self.close(false);
+                jobs::choose_cover(&self.link, id);
+            }
+            Act::ResetCover(id) => self.set(|c| {
+                c.bar.games_covers.remove(&id);
+            }),
             Act::ResetIcon(id) => self.set(|c| {
                 c.bar.icons.remove(&id);
             }),

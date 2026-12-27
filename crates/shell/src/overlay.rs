@@ -143,7 +143,8 @@ pub struct Overlay {
     touch: Touch,
     style: GlassStyle,
     wall: Option<Layer>,
-    lens: Lens,
+    /// For the apps and for the games: each follows the pointer on its own island.
+    lens: [Lens; 2],
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
     thumbs_for: Vec<(isize, Rect)>,
@@ -212,7 +213,7 @@ impl Overlay {
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
             wall: None,
-            lens: Lens::new(gfx)?,
+            lens: [Lens::new(gfx)?, Lens::new(gfx)?],
             thumbs: Thumbs::new(show),
             thumbs_at: None,
             thumbs_for: vec![],
@@ -406,14 +407,14 @@ impl Overlay {
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
-        let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
+        let apps: Vec<Rect> = places.iter().filter(|i| st.cfg.bar.magnify && (i.0 == Island::Apps || i.0 == Island::Games && st.cfg.bar.games_row)).map(|i| i.1).collect();
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
-                What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+                What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.iter().any(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
                 w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
@@ -692,20 +693,16 @@ impl Overlay {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
     }
 
-    /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
-    pub fn magnify(&self, x: Option<f32>, motion: Motion) {
-        let _ = match x {
-            Some(x) => {
-                let left = self.island(Island::Apps).map_or(0.0, |r| r.x);
-                self.lens.follow((x - left) * self.scale)
-            }
-            None => Ok(()),
+    /// The pointer is over the apps or the games, at `x` in units of the interface, or no longer there.
+    pub fn magnify(&self, i: Island, x: Option<f32>, motion: Motion) {
+        if let Some(x) = x {
+            self.lens_to(i, x);
         }
-        .and_then(|_| self.lens.strength(x.is_some() as u8 as f32, motion.popover()));
+        let _ = self.lens[(i == Island::Games) as usize].strength(x.is_some() as u8 as f32, motion.popover());
     }
-    pub fn lens_to(&self, x: f32) {
-        let left = self.island(Island::Apps).map_or(0.0, |r| r.x);
-        let _ = self.lens.follow((x - left) * self.scale);
+    pub fn lens_to(&self, i: Island, x: f32) {
+        let left = self.island(i).map_or(0.0, |r| r.x);
+        let _ = self.lens[(i == Island::Games) as usize].follow((x - left) * self.scale);
     }
 
     pub fn levels(&self, v: &[f32; 5], time: Duration) {
@@ -734,7 +731,7 @@ impl Overlay {
             let pull = if self.alone { 0.0 } else { ((x - s.rect.cx()) * 0.24).clamp(-150.0, 150.0) * self.scale };
             let _ = if on {
                 let after = motion.wave(f - first);
-                if i == Island::Apps {
+                if matches!(i, Island::Apps | Island::Games) {
                     let _ = s.page.emerge(&cx, x - s.rect.x, after);
                 }
                 // What grows from less swings further, so the place of the pointer stands out.

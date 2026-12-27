@@ -1,6 +1,8 @@
 //! Which of the installed things are games, and which of them are in the folder on the bar.
 use crate::config::Bar;
+use crate::date::Date;
 use crate::search::fold;
+use crate::store::ScreenTime;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -14,6 +16,42 @@ pub struct Game {
     pub place: String,
     /// Windows once took it for a game, and nobody else says so.
     pub doubt: bool,
+    /// Pictures its shop keeps on the disk: one that stands, one that lies.
+    pub cover: String,
+    pub hero: String,
+    /// When its shop saw it last, in local time; 0 if it does not tell.
+    pub played: i64,
+}
+impl Game {
+    /// Does this window or program belong to it? `key`: an app id or a path.
+    pub fn owns(&self, key: &str) -> bool {
+        let place = self.place.trim_end_matches('\\');
+        let inside = place.len() > 3 && key.get(..place.len()).is_some_and(|k| k.eq_ignore_ascii_case(place)) && key[place.len()..].starts_with('\\');
+        !key.is_empty() && (inside || key.eq_ignore_ascii_case(&self.id))
+    }
+    /// How much it was played, from what the time at the screen says.
+    pub fn time(&self, s: &ScreenTime, today: Date) -> Played {
+        let mut p = Played { last: self.played, ..Default::default() };
+        for i in 0..60 {
+            let day = today.add(-i);
+            let secs: i64 = s.days.get(&day.key()).into_iter().flatten().filter(|(k, _)| self.owns(k)).map(|(_, n)| n).sum();
+            if secs > 0 {
+                p.last = p.last.max(day.at(0));
+                p.today += if i == 0 { secs } else { 0 };
+                p.week += if i < 7 { secs } else { 0 };
+            }
+        }
+        p.last = s.last.iter().filter(|(k, _)| self.owns(k)).map(|(_, t)| *t).fold(p.last, i64::max);
+        p
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Played {
+    /// Seconds.
+    pub today: i64,
+    pub week: i64,
+    /// Local time; 0 for never.
+    pub last: i64,
 }
 
 /// One the user added by hand.
@@ -93,7 +131,7 @@ pub fn epic(json: &str) -> Option<Game> {
         name: text("DisplayName").into(),
         icon: format!("{}\\{}", place.trim_end_matches('\\'), text("LaunchExecutable").replace('/', "\\")),
         place,
-        doubt: false,
+        ..Default::default()
     })
 }
 
@@ -138,6 +176,22 @@ mod tests {
         assert!(epic(&j.replace(r#""MainGameAppName":"abc""#, r#""MainGameAppName":"other""#)).is_none());
         assert!(epic(&j.replace("games", "software")).is_none());
         assert!(epic("[").is_none());
+    }
+    #[test]
+    fn time_goes_to_the_game_it_was_spent_in() {
+        let g = Game { place: r"E:\Games\Raft".into(), ..game("steam://rungameid/1", "Raft") };
+        assert!(g.owns(r"e:\games\raft\bin\raft.exe") && g.owns("steam://rungameid/1"));
+        assert!(!g.owns(r"E:\Games\Raft 2\raft.exe") && !g.owns("") && !game("", "").owns(""));
+        let day = Date::new(2026, 12, 27);
+        let mut s = ScreenTime::default();
+        s.add(day, "steam://rungameid/1", 60);
+        s.add(day.add(-2), r"E:\Games\Raft\raft.exe", 100);
+        s.add(day.add(-9), r"E:\Games\Raft\raft.exe", 1000);
+        s.add(day, "Notes", 500);
+        assert_eq!(g.time(&s, day), Played { today: 60, week: 160, last: day.at(0) });
+        s.last.insert("steam://rungameid/1".into(), day.at(90));
+        assert_eq!(g.time(&s, day).last, day.at(90));
+        assert_eq!(game("x", "X").time(&s, day), Played::default());
     }
     #[test]
     fn each_game_is_listed_once() {

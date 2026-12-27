@@ -142,6 +142,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Sound => Some((tr("Switch the output").into(), Act::SwapSound)),
+        Island::Games if st.cfg.bar.games_row => None,
         Island::Games => Some((tr("Games").into(), Act::Toggle(What::Games))),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
@@ -289,6 +290,50 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(if arrow && pins.is_empty() { 4.0 } else { 5.0 });
 }
 
+/// What the pictures of games on the bar are called, so that they never pass for those of apps.
+pub const GAME: &str = "game:";
+
+/// The games side by side, as the apps are.
+fn games(f: &mut Flow, st: &State, ctx: Ctx) {
+    let all = st.games_by_name();
+    if all.is_empty() {
+        return;
+    }
+    let slots = ((ctx.w * 0.2 / SLOT) as usize).max(2);
+    let visible = if all.len() > slots { slots - 1 } else { all.len() };
+    let size = st.cfg.bar.icon_size;
+    f.gap(5.0);
+    for game in &all[..visible] {
+        f.add(SLOT, |ui, r| {
+            let open = st.game_window(game);
+            let s = ui.spot(r.center(SLOT - 4.0, 34.0), &game.name, 12.0, open.map_or(Act::Launch(game.id.clone()), Act::Window));
+            s.alt = Act::Open(What::Menu(Menu::Game(game.id.clone())));
+            s.tip = Some(game.name.clone());
+            s.pic = Some(format!("{GAME}{}", game.id));
+            let icon = rect(r.cx() - size / 2.0, r.cy() - size / 2.0 - 1.0, size, size);
+            let draw = match st.icon(&game.icon) {
+                Some(b) => Drawn::Icon(b, 1.0),
+                None => Drawn::Letter(game.name.clone()),
+            };
+            ui.out.sprites.push(Sprite { key: format!("{GAME}{}", game.id), r: icon, draw, magnify: true });
+            if open.is_some() {
+                // The same mark as below an app.
+                let on = open == Some(st.active);
+                let w = if on { 16.0 } else { 4.0 };
+                ui.p.fill(rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), 1.7, if on { ui.c.accent } else { ui.c.faint });
+            }
+        });
+    }
+    if visible < all.len() {
+        f.add(36.0, |ui, r| {
+            let q = r.center(36.0, 34.0);
+            ui.center(&format!("+{}", all.len() - visible), q, 12.0, 600, ui.c.dim);
+            ui.spot(q, tr("Games"), 11.0, Act::Toggle(What::Games)).tip = Some(tr("Games").into());
+        });
+    }
+    f.gap(5.0);
+}
+
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
@@ -296,7 +341,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
-        Island::Games => return f.add(H, |ui, r| ui.p.icon(g::GAME, r, 17.0, c.accent)),
+        Island::Games if st.cfg.bar.games_row => return games(f, st, ctx),
+        Island::Games => {
+            return f.add(H, |ui, r| {
+                // Lit while game mode is on.
+                if st.game_mode {
+                    ui.p.circle(r.cx(), r.cy(), 15.0, c.accent);
+                }
+                ui.p.icon(g::GAME, r, 17.0, if st.game_mode { c.on_accent } else { c.accent });
+            });
+        }
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);

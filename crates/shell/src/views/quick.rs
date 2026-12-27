@@ -110,8 +110,8 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         Quick::Power => power(ui, a),
         Quick::Games => {
             let mut a = a;
-            head(ui, &mut a, tr("Games in the folder"), None);
-            if ui.st.cfg.bar.order.contains(&smooth_core::config::Island::Games) {
+            head(ui, &mut a, tr("Which games to show"), None);
+            if ui.st.cfg.bar.has_shelf() {
                 ui.out.spots[0].act = Act::Open(What::Games);
             }
             ui.button(a.cut_bottom(36.0), Some(g::ADD), tr("Add a game…"), Kind::Normal, Act::AddGame);
@@ -122,6 +122,9 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             let mut a = a;
             let on = ui.st.game_mode;
             head(ui, &mut a, tr("Game mode"), Some((on, Act::GameMode(!on))));
+            if ui.st.cfg.bar.has_shelf() {
+                ui.out.spots[0].act = Act::Open(What::Games);
+            }
             ui.out.body = Some((a, game_height(ui.st)));
         }
     }
@@ -140,7 +143,7 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
 
 /// A wide tile: the left part switches, the arrow leads further.
 #[allow(clippy::too_many_arguments)]
-fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
+pub(super) fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
     let c = ui.c;
     ui.p.fill(r, 17.0, if on { c.accent.alpha(0.24) } else { c.card });
     let s = ui.spot(r, &format!("{title}: {sub}"), 17.0, act);
@@ -208,7 +211,9 @@ fn main(ui: &mut Ui, mut a: Rect) {
     };
     wide(ui, row[1], g::BLUETOOTH, "Bluetooth", sub, bt, Act::Bluetooth(!bt), n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))));
     a.cut_top(8.0);
-    let row = a.cut_top(62.0).columns(2, 8.0);
+    // Game mode is with the games, if they have a shelf.
+    let with_games = st.cfg.bar.has_shelf();
+    let row = a.cut_top(62.0).columns(if with_games { 1 } else { 2 }, 8.0);
     let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
     wide(
         ui,
@@ -223,14 +228,9 @@ fn main(ui: &mut Ui, mut a: Rect) {
     // The icon goes to the other output; the rest of the tile still mutes.
     let icon = rect(row[0].x + 11.0, row[0].cy() - 18.0, 36.0, 36.0);
     ui.spot(icon, tr("Switch the output"), 18.0, Act::SwapSound).tip = Some(tr("Switch the output").into());
-    let sub = if st.game_mode {
-        tr("On")
-    } else if st.cfg.games.auto {
-        tr("Waits for a game")
-    } else {
-        tr("Off")
-    };
-    wide(ui, row[1], g::GAME, tr("Game mode"), sub, st.game_mode, Act::GameMode(!st.game_mode), Some(Act::Open(What::Quick(Quick::Game))));
+    if !with_games {
+        mode_tile(ui, row[1]);
+    }
     a.cut_top(12.0);
     if let Some(s) = brightness(st, ui.ctx) {
         ui.slider(a.cut_top(38.0), s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
@@ -284,6 +284,19 @@ fn main(ui: &mut Ui, mut a: Rect) {
         foot.cut_left(6.0);
         ui.text(&tr("{} is listening").replace("{}", &st.app_name(m)), foot, 12.5, 400, c.dim);
     }
+}
+
+/// Game mode: the tile switches it, its arrow leads to what it does.
+pub(super) fn mode_tile(ui: &mut Ui, r: Rect) {
+    let st = ui.st;
+    let sub = if st.game_mode {
+        tr("On")
+    } else if st.cfg.games.auto {
+        tr("Waits for a game")
+    } else {
+        tr("Off")
+    };
+    wide(ui, r, g::GAME, tr("Game mode"), sub, st.game_mode, Act::GameMode(!st.game_mode), Some(Act::Open(What::Quick(Quick::Game))));
 }
 
 fn shortcuts(ui: &mut Ui, mut a: Rect) {
@@ -518,7 +531,7 @@ fn games(ui: &mut Ui, mut a: Rect) {
         ui.p.fill(r, 13.0, c.card);
         let mut row = r.inset(12.0, 0.0);
         if own {
-            let label = tr("Take out of the folder");
+            let label = tr("Do not show it with the games");
             ui.icon_button(row.cut_right(32.0).center(32.0, 32.0), g::DELETE, &format!("{}: {label}", game.name), take_out(st, &game.id)).tip = Some(label.into());
         } else {
             ui.toggle(r, 12.0, 13.0, st.cfg.bar.holds_game(&game.id, game.doubt), &game.name, take_out(st, &game.id));

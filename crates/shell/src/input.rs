@@ -52,6 +52,14 @@ const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
 
+/// The island under the pointer, if its pictures grow there.
+fn grows(slot: Slot) -> Option<Island> {
+    match slot {
+        Slot::Bar(i @ (Island::Apps | Island::Games)) => Some(i),
+        _ => None,
+    }
+}
+
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
         self.screens.iter().position(|s| s.input == win)
@@ -226,10 +234,10 @@ impl App {
         let win = self.screens[n].input;
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).filter(|(s, _)| self.shown.menu.is_none() || *s == Slot::Menu).map(|(s, p)| (win, s, p));
         self.pointer = at.map(|(x, y)| (win, x, y));
-        let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
+        let over = hit.and_then(|h| grows(h.1));
         if hit == self.hover {
-            if let (true, Some((x, _))) = (over_apps, at) {
-                self.screens[n].lens_to(x);
+            if let (Some(i), Some((x, _))) = (over, at) {
+                self.screens[n].lens_to(i, x);
             }
             return;
         }
@@ -241,8 +249,8 @@ impl App {
                 if let Slot::Bar(i) = slot {
                     self.screens[k].lift(&self.st, i, false, self.motion);
                 }
-                if slot == Slot::Bar(Island::Apps) {
-                    self.screens[k].magnify(None, self.motion);
+                if let Some(i) = grows(slot) {
+                    self.screens[k].magnify(i, None, self.motion);
                 }
             }
         }
@@ -251,8 +259,8 @@ impl App {
             if let (Slot::Bar(i), true) = (slot, was.is_none_or(|w| (w.0, w.1) != (win, slot))) {
                 self.screens[n].lift(&self.st, i, true, self.motion);
             }
-            if over_apps && !matches!(was, Some((w, Slot::Bar(Island::Apps), _)) if w == win) {
-                self.screens[n].magnify(at.map(|a| a.0), self.motion);
+            if let Some(i) = over.filter(|_| was.is_none_or(|w| (w.0, w.1) != (win, slot))) {
+                self.screens[n].magnify(i, at.map(|a| a.0), self.motion);
             }
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());

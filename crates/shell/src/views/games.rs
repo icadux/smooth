@@ -1,24 +1,35 @@
 //! The folder of games, and the panel with every icon in the background.
 use super::quick::{tray, tray_icon};
+use crate::icons::{COVER as COVER_KEY, HERO as HERO_KEY, POSTER};
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::i18n::tr;
+use smooth_core::color::{rgb, Color};
+use smooth_core::date::Date;
+use smooth_core::i18n::{day_month, span, tr};
 use smooth_core::shelf::Game;
 use smooth_core::{rect, Rect};
 
 const PAD: f32 = 16.0;
 const COLS: usize = 4;
-const TILE: f32 = 96.0;
-/// Wide enough for names of three words.
-const WIDE: f32 = 116.0;
+const WIDE: f32 = 128.0;
+/// A cover, two by three, and the name below it.
+const COVER: (f32, f32) = (112.0, 168.0);
+const TILE: f32 = COVER.1 + 36.0;
 /// More rows than these are scrolled.
-const ROWS: f32 = 4.4;
+const ROWS: f32 = 1.6;
+const HERO: f32 = 172.0;
+const MODE: f32 = 62.0;
 const HEAD: f32 = 34.0;
 const CELL: f32 = 44.0;
 
+/// Every game but the one on top.
+fn rows(st: &State) -> usize {
+    st.games_shown().len().saturating_sub(1).div_ceil(COLS)
+}
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let rows = st.games_shown().len().div_ceil(COLS).max(1) as f32;
-    (PAD * 2.0 + COLS as f32 * WIDE, (PAD * 2.0 + HEAD + 6.0 + rows.min(ROWS) * TILE).min(ctx.h - 90.0))
+    let list = rows(st) as f32;
+    let list = if list > 0.0 { 12.0 + if list > 1.0 { ROWS } else { 1.0 } * TILE } else { 0.0 };
+    (PAD * 2.0 + COLS as f32 * WIDE, (PAD * 2.0 + HEAD + 6.0 + HERO + list + 12.0 + MODE).min(ctx.h - 90.0))
 }
 fn head(ui: &mut Ui, a: &mut Rect, title: &str, glyph: char, label: &str, act: Act) {
     let mut h = a.cut_top(HEAD);
@@ -29,33 +40,106 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, glyph: char, label: &str, act: A
 pub fn draw(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
     head(ui, &mut a, tr("Games"), g::SETTINGS, tr("Choose the games"), Act::Open(What::Quick(Quick::Games)));
-    let n = ui.st.games_shown().len();
-    if n == 0 {
-        ui.empty(a, g::GAME, tr("No games here"), tr("The button above adds one"));
-    } else {
-        ui.out.body = Some((a, n.div_ceil(COLS) as f32 * TILE));
+    super::quick::mode_tile(ui, a.cut_bottom(MODE));
+    a.cut_bottom(12.0);
+    let list = ui.st.games_shown();
+    let Some(first) = list.first() else { return ui.empty(a, g::GAME, tr("No games here"), tr("The button above adds one")) };
+    hero(ui, a.cut_top(HERO), first);
+    if list.len() > 1 {
+        a.cut_top(12.0);
+        ui.out.body = Some((a, rows(ui.st) as f32 * TILE));
     }
 }
 pub fn body(ui: &mut Ui) {
     let mut a = ui.p.area();
     let list = ui.st.games_shown();
-    for row in list.chunks(COLS) {
+    for row in list.get(1..).unwrap_or_default().chunks(COLS) {
         for (g, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
             tile(ui, r, g);
         }
     }
 }
-fn tile(ui: &mut Ui, r: Rect, game: &Game) {
-    let q = r.inset(3.0, 3.0);
-    let s = ui.spot(q, &game.name, 16.0, Act::Launch(game.id.clone()));
+
+/// How much it was played, or when.
+fn played(st: &State, game: &Game) -> String {
+    let t = game.time(&st.screen, st.today());
+    if t.today >= 60 {
+        tr("{} today").replace("{}", &span(t.today))
+    } else if t.week >= 60 {
+        tr("{} this week").replace("{}", &span(t.week))
+    } else if t.last > 0 {
+        tr("Last played on {}").replace("{}", &day_month(Date::of(t.last)))
+    } else {
+        String::new()
+    }
+}
+/// Fills `r` with the picture of a game. Without one its icon stands before its own colours.
+fn art(ui: &mut Ui, game: &Game, r: Rect, round: f32, lies: bool) {
+    let st = ui.st;
+    let own = st.cfg.bar.games_covers.get(&game.id).map(|p| format!("{}{p}", if lies { HERO_KEY } else { COVER_KEY }));
+    let shop = if lies { (&game.hero, HERO_KEY) } else { (&game.cover, COVER_KEY) };
+    let key = own.or_else(|| (!shop.0.is_empty()).then(|| format!("{}{}", shop.1, shop.0)));
+    ui.p.fill(r, round, ui.c.card);
+    if !ui.p.sees(r) {
+        return;
+    }
+    if let Some(b) = key.as_ref().and_then(|k| st.icon(k)) {
+        return ui.p.image(&b, r, round, 1.0);
+    }
+    if let Some(b) = st.icon(&format!("{POSTER}{}", game.icon)) {
+        ui.p.image(&b, r, round, 1.0);
+    }
+    let at = if lies { rect(r.right() - 132.0, r.y, 104.0, r.h).center(104.0, 104.0) } else { rect(r.x, r.y, r.w, r.h).center(64.0, 64.0) };
+    picture(ui, game, at);
+}
+
+/// The game played last, ready to go on.
+fn hero(ui: &mut Ui, r: Rect, game: &Game) {
+    let st = ui.st;
+    const ROUND: f32 = 18.0;
+    art(ui, game, r, ROUND, true);
+    let black = Color::BLACK;
+    ui.p.fill_gradient(r, ROUND, &[(0.2, black.alpha(0.0)), (1.0, black.alpha(0.82))], false);
+    let open = st.game_window(game);
+    let act = open.map_or(Act::Launch(game.id.clone()), Act::Window);
+    let label = if open.is_some() { tr("Back to the game") } else { tr("Play the game") };
+    let s = ui.spot(r, &format!("{}: {label}", game.name), ROUND, act);
     s.alt = Act::Open(What::Menu(Menu::Game(game.id.clone())));
-    s.tip = Some(game.name.clone());
-    picture(ui, game, rect(q.cx() - 22.0, q.y + 11.0, 44.0, 44.0));
-    ui.center(&game.name, rect(q.x + 4.0, q.bottom() - 27.0, q.w - 8.0, 18.0), 11.5, 400, ui.c.text);
+    let mut a = r.inset(18.0, 14.0);
+    let mut line = a.cut_bottom(44.0);
+    let w = ui.p.measure(label, 13.0, 600).ceil() + 58.0;
+    let b = line.cut_right(w).center(w, 36.0);
+    line.cut_right(12.0);
+    // Only a picture of a button: the whole card is one.
+    ui.p.fill(b, 14.0, ui.c.accent);
+    let mut q = b.inset(15.0, 0.0);
+    ui.p.icon(g::PLAY, q.cut_left(14.0), 12.0, ui.c.on_accent);
+    q.cut_left(7.0);
+    ui.text(label, q, 13.0, 600, ui.c.on_accent);
+    let white = rgb(0xffffff);
+    let sub = if open.is_some() { [tr("Open now").to_string(), played(st, game)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ") } else { played(st, game) };
+    let up = if sub.is_empty() { 9.0 } else { 0.0 };
+    ui.text(&game.name, rect(line.x, line.y + up, line.w, 26.0), 19.0, 600, white);
+    ui.text(&sub, rect(line.x, line.y + 26.0, line.w, 18.0), 12.0, 400, white.alpha(0.78));
+}
+
+fn tile(ui: &mut Ui, r: Rect, game: &Game) {
+    let st = ui.st;
+    let q = rect(r.cx() - COVER.0 / 2.0, r.y + 3.0, COVER.0, COVER.1);
+    art(ui, game, q, 14.0, false);
+    let open = st.game_window(game);
+    let time = played(st, game);
+    let s = ui.spot(q, &game.name, 14.0, open.map_or(Act::Launch(game.id.clone()), Act::Window));
+    s.alt = Act::Open(What::Menu(Menu::Game(game.id.clone())));
+    s.detail = time.clone();
+    s.tip = Some(if time.is_empty() { game.name.clone() } else { format!("{} · {time}", game.name) });
+    if open.is_some() {
+        ui.p.circle(q.right() - 13.0, q.y + 13.0, 5.0, ui.c.good);
+    }
+    ui.center(&game.name, rect(r.x + 4.0, q.bottom() + 6.0, r.w - 8.0, 18.0), 12.0, 500, ui.c.text);
 }
 pub(super) fn picture(ui: &mut Ui, game: &Game, r: Rect) {
-    let key = ui.st.cfg.bar.icons.get(&game.id).unwrap_or(&game.icon).clone();
-    ui.picture(&IconRef::App(key), r);
+    ui.picture(&IconRef::App(game.icon.clone()), r);
 }
 
 fn columns(n: usize) -> usize {

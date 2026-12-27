@@ -330,6 +330,9 @@ pub enum Act {
     GameMode(bool),
     /// Pick one as a file.
     AddGame,
+    /// Another picture for one, and the usual one again.
+    ChooseCover(String),
+    ResetCover(String),
     /// Change one of its settings, and act on it if it is on.
     GameSet(Change),
     CacheClean,
@@ -708,14 +711,24 @@ impl State {
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
     }
-    /// The games in the folder, by name.
+    /// The games in the folder, the ones played last first.
     pub fn games_shown(&self) -> Vec<smooth_core::shelf::Game> {
+        let mut v = self.games_by_name();
+        v.sort_by_cached_key(|g| -g.time(&self.screen, self.today()).last);
+        v
+    }
+    /// An open window of a game.
+    pub fn game_window(&self, game: &smooth_core::shelf::Game) -> Option<isize> {
+        self.wins.iter().find(|w| game.owns(&w.exe) || self.owner.get(&w.hwnd).is_some_and(|id| game.owns(id))).map(|w| w.hwnd)
+    }
+    /// The same ones in an order that stays.
+    pub fn games_by_name(&self) -> Vec<smooth_core::shelf::Game> {
         let b = &self.cfg.bar;
         let found = self.games.iter().filter(|g| b.holds_game(&g.id, g.doubt)).cloned();
         smooth_core::shelf::tidy(self.games_added().chain(found).collect())
     }
     pub fn games_added(&self) -> impl Iterator<Item = smooth_core::shelf::Game> + '_ {
-        self.cfg.bar.games_added.iter().map(|a| smooth_core::shelf::Game { id: a.path.clone(), name: a.name.clone(), icon: a.path.clone(), ..Default::default() })
+        self.cfg.bar.games_added.iter().map(|a| smooth_core::shelf::Game { id: a.path.clone(), name: a.name.clone(), icon: a.path.clone(), place: os::games::folder(&a.path), ..Default::default() })
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)

@@ -223,6 +223,10 @@ pub struct Bar {
     /// Games that are in the folder although they would not be, or the other way round.
     pub games_changed: Vec<String>,
     pub games_added: Vec<crate::shelf::Added>,
+    /// Side by side on the bar, like the apps, instead of behind one button.
+    pub games_row: bool,
+    /// Pictures the user chose for some of them.
+    pub games_covers: BTreeMap<String, String>,
 }
 
 impl Bar {
@@ -245,6 +249,10 @@ impl Bar {
         if self.tray_arrow {
             self.place_tray();
         }
+    }
+    /// Whether a button on the bar opens the shelf of games.
+    pub fn has_shelf(&self) -> bool {
+        self.order.contains(&Island::Games) && !self.games_row
     }
     /// Whether the arrow has the icons that Quick settings would show otherwise.
     pub fn has_tray_arrow(&self) -> bool {
@@ -420,6 +428,8 @@ impl Default for Bar {
             tray_arrow: false,
             games_changed: vec![],
             games_added: vec![],
+            games_row: false,
+            games_covers: BTreeMap::new(),
         }
     }
 }

@@ -282,7 +282,12 @@ fn rows(l: &mut List, p: Page) {
                 l.button(tr("Outputs to switch between"), "", tr("Choose"), Act::Open(What::Quick(Quick::Sound)));
             }
             if cfg.bar.order.contains(&Island::Games) {
-                l.button(tr("Games in the folder"), "", tr("Choose"), Act::Open(What::Quick(Quick::Games)));
+                l.pick(
+                    tr("Games on the bar"),
+                    tr("One button that opens the shelf, or each game like an app"),
+                    picks!(cfg.bar.games_row, bar.games_row; tr("Folder") => false, tr("Side by side") => true),
+                );
+                l.button(tr("Which games to show"), "", tr("Choose"), Act::Open(What::Quick(Quick::Games)));
             }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);

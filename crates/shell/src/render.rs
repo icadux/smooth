@@ -218,7 +218,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Cache
         }
         "quick" => What::Quick(Quick::Main),
-        "games" | "games-pick" | "games-none" => {
+        "games" | "games-row" | "games-pick" | "games-none" | "games-quick" | "games-mode" => {
             let game = |id: &str, name: &str| smooth_core::shelf::Game { id: id.into(), name: name.into(), icon: id.into(), ..Default::default() };
             if name != "games-none" {
                 st.games = os::games::find(&{
@@ -229,7 +229,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.games.push(smooth_core::shelf::Game { doubt: true, ..game(r"C:\Windows\System32\mspaint.exe", "A program Windows knows") });
                 st.cfg.bar.add_game(r"C:\Windows\System32\notepad.exe".into(), "Added by hand".into());
             }
-            if name == "games-pick" {
+            for (g, secs) in st.games.clone().iter().zip([0, 4200, 0, 0, 900]) {
+                st.screen.add(st.today(), &g.id, secs);
+            }
+            st.cfg.bar.order.insert(0, Island::Games);
+            st.game_mode = name == "games-mode";
+            if name == "games-row" {
+                st.cfg.bar.games_row = true;
+                st.cfg.bar.order.retain(|i| matches!(i, Island::Games | Island::Status | Island::Pill | Island::Apps | Island::Sound));
+                return Some(vec![]);
+            }
+            if name == "games-quick" {
+                What::Quick(Quick::Main)
+            } else if name == "games-pick" {
                 What::Quick(Quick::Games)
             } else {
                 What::Games

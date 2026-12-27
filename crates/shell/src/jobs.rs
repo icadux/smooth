@@ -76,6 +76,7 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
+    ChosenCover(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
 }
@@ -595,6 +596,14 @@ pub fn add_game(link: &Link) {
         if let Some(p) = crate::pick::game() {
             let name = os::games::name(&p);
             link.send(Msg::GameAdded(p, name));
+        }
+    });
+}
+pub fn choose_cover(link: &Link, id: String) {
+    let link = link.clone();
+    thread("cover", move || {
+        if let Some(p) = crate::pick::file() {
+            link.send(Msg::ChosenCover(id, p));
         }
     });
 }

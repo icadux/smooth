@@ -336,6 +336,30 @@ pub fn sender_icon(id: &str) -> Option<Pixels> {
     let path = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().find_map(|root| reg_text(root, &key, "IconUri"))?;
     image::load(&path, 128).ok()
 }
+/// The pictures Steam keeps of a game: one that stands and one that lies.
+pub(crate) fn steam_art(app: &str) -> (String, String) {
+    let Some(root) = reg_text(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath") else { return Default::default() };
+    let list = |p: &Path| std::fs::read_dir(p).into_iter().flatten().flatten().map(|f| f.path()).collect::<Vec<_>>();
+    // Newer Steam gives each of them a folder with a hashed name.
+    let all: Vec<PathBuf> = list(&PathBuf::from(root).join("appcache/librarycache").join(app)).into_iter().flat_map(|p| if p.is_dir() { list(&p) } else { vec![p] }).collect();
+    let find = |names: &[&str]| {
+        let is = |p: &&PathBuf| p.file_name().is_some_and(|n| names.iter().any(|x| n.to_string_lossy().starts_with(x)));
+        all.iter().find(is).map(|p| p.to_string_lossy().replace('/', "\\")).unwrap_or_default()
+    };
+    (find(&["library_600x900", "library_capsule"]), find(&["library_hero."]))
+}
+/// When Steam started a game last, in local time.
+pub(crate) fn steam_played(app: &str) -> i64 {
+    let read = |l: PathBuf| std::fs::read_to_string(l.join(format!("steamapps/appmanifest_{app}.acf"))).ok();
+    let text = steam_libs().into_iter().find_map(read).unwrap_or_default();
+    let at = smooth_core::feeds::vdf(&text, "LastPlayed").first().and_then(|t| t.parse().ok()).unwrap_or(0);
+    if at > 0 {
+        crate::util::to_local(at)
+    } else {
+        0
+    }
+}
+
 fn steam_icon(app: &str, px: i32) -> Option<Pixels> {
     let root = PathBuf::from(reg_text(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath")?);
     let dir = root.join("appcache/librarycache").join(app);
