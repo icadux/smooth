@@ -88,6 +88,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "bar-speakers" => {
+            st.sound.device = "b".into();
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;
@@ -279,7 +283,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
                     "chat" => st.talk.busy = Some(1),
-                    "brief" => st.brief = Some(Brief { glyph: g::HEADPHONES, text: tr("Sound on the headset").into(), level: None, until: soon }),
+                    "brief" => st.brief = Some(Brief { glyph: g::CHAT, text: tr("Claude has answered").into(), level: None, until: soon }),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }

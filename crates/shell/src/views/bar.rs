@@ -434,14 +434,18 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 Some(_) => g::SPEAKER,
                 None => g::MUTE,
             };
-            f.icon(glyph, 16.0, if st.sound.muted { c.dim } else { c.accent });
-            if st.cfg.bar.sound_name {
-                f.gap(8.0);
-                // As wide as the longer of the two, so the bar stays put.
-                let (a, b) = (output_name(true), output_name(false));
-                let wide = if f.sh.measure(a, 13.0, 600, None).0 > f.sh.measure(b, 13.0, 600, None).0 { a } else { b };
-                f.sized(output_name(head), wide, 13.0, 600, if st.sound.muted { c.dim } else { c.text });
+            let ink = if st.sound.muted { c.dim } else { c.accent };
+            if !st.cfg.bar.sound_name {
+                // A circle with the icon in the middle of it.
+                f.x = 0.0;
+                return f.add(H, |ui, r| ui.p.icon(glyph, r, 16.0, ink));
             }
+            f.icon(glyph, 16.0, ink);
+            f.gap(8.0);
+            // As wide as the longer of the two, so the bar stays put.
+            let (a, b) = (output_name(true), output_name(false));
+            let wide = if f.sh.measure(a, 13.0, 600, None).0 > f.sh.measure(b, 13.0, 600, None).0 { a } else { b };
+            f.sized(output_name(head), wide, 13.0, 600, if st.sound.muted { c.dim } else { c.text });
         }
         Island::Github => {
             let today = st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);

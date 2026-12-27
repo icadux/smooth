@@ -307,9 +307,9 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::Disconnect);
             }
             Act::Output(id) => {
-                self.st.sound.device.clone_from(&id);
+                // The answer brings the volume of that output along. Taking its name over before that would look as
+                // if somebody had turned the volume.
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
-                self.dirty |= topic::SOUND;
             }
             Act::SwapSound => self.swap_sound(at),
             Act::PairSound(o) => self.set(|c| smooth_core::sound::toggle(&mut c.bar.sound_pair, o)),
@@ -481,11 +481,8 @@ impl App {
         match next(&self.st.cfg.bar.sound_pair, &self.st.sound.device, &present) {
             Next::Choose => self.act(Act::Open(What::Quick(Quick::Sound)), at),
             Next::Missing(name) => self.brief(g::MUTE, tr("{} not found").replace("{}", &name), None),
-            Next::To(id) => {
-                let head = self.st.sound.devices.iter().any(|d| d.id == id && d.headphones);
-                self.act(Act::Output(id), at);
-                self.brief(if head { g::HEADPHONES } else { g::SPEAKER }, if head { tr("Sound on the headset") } else { tr("Sound on the loudspeakers") }.into(), None);
-            }
+            // The icon changes under the pointer; the pill stays as it is, or the whole bar would move.
+            Next::To(id) => self.act(Act::Output(id), at),
         }
     }
     /// Find out how much there is to clean, away from the interface.
