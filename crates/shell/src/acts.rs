@@ -430,6 +430,11 @@ impl App {
                 self.st.cache.freed = None;
                 self.dirty |= topic::VIEW;
             }
+            Act::GameMode(on) => self.game_mode(on, true),
+            Act::GameSet(f) => {
+                self.set(|c| f(c));
+                self.game_again();
+            }
             Act::CacheClean => {
                 self.st.cache.cleaning = true;
                 self.dirty |= topic::VIEW;

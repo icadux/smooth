@@ -40,6 +40,17 @@ pub fn toggle(pair: &mut Vec<Output>, o: Output) {
     }
 }
 
+/// Is this the program a player belongs to? `app`: its name in the media controls, or a full path.
+pub fn plays(app: &str, exe: &str) -> bool {
+    let (app, exe) = (app.to_lowercase(), exe.to_lowercase());
+    let name = exe.rsplit('\\').next().unwrap_or("");
+    let stem = name.strip_suffix(".exe").unwrap_or(name);
+    if app.contains(":\\") {
+        return app == exe;
+    }
+    stem.len() > 2 && app.contains(stem)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,6 +66,12 @@ mod tests {
         assert_eq!(next(&pair, "tv", &all), Next::To("desk".into()));
         assert_eq!(next(&pair, "desk", &["desk"]), Next::Missing("name head".into()));
         assert_eq!(next(&pair[..1], "desk", &all), Next::Choose);
+    }
+    #[test]
+    fn a_player_and_its_program() {
+        let exe = r"C:\Program Files\Spotify\Spotify.exe";
+        assert!(plays("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", exe) && plays("Spotify.exe", exe) && plays(&exe.to_uppercase(), exe));
+        assert!(!plays("Brave", exe) && !plays("Brave", "") && !plays(r"D:\Spotify.exe", exe));
     }
     #[test]
     fn there_are_never_more_than_two() {

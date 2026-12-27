@@ -202,6 +202,7 @@ pub struct App {
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
     pub game: bool,
+    pub mode: crate::game::Mode,
     visible: bool,
     /// The player whose sound moves the bars.
     listening: Option<String>,
@@ -332,6 +333,7 @@ impl App {
             reached: vec![],
             revealed: None,
             game: false,
+            mode: Default::default(),
             visible: true,
             listening: None,
             used: (String::new(), util::now()),
@@ -956,6 +958,7 @@ impl App {
                 }
                 st.track = t;
                 self.dirty |= topic::MEDIA;
+                self.game_music();
             }
             Msg::Levels(v) => {
                 let playing = st.track.as_ref().is_some_and(|t| t.playing);
@@ -1523,6 +1526,7 @@ impl App {
             }
         }
         self.covered = covered;
+        self.game_look(front, front_is_game);
         // The settings stay open next to other windows, but not on top of a video.
         if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
@@ -1536,7 +1540,7 @@ impl App {
             let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
-            let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
+            let away = full || self.st.cfg.bar.hide == Hide::Always || self.st.game_mode && self.st.cfg.games.hide_bar || self.reached.contains(&id);
             // It does not leave from under the pointer, except for something that is full screen.
             if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
                 self.revealed = Some(id);
@@ -1877,7 +1881,7 @@ impl App {
         self.dirty |= topic::NOTES;
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        self.st.cfg.alerts.do_not_disturb || self.st.game_mode && self.st.cfg.games.quiet || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -2256,6 +2260,7 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        self.game_mode(false, false);
         self.screen_time();
         self.save();
         audio::stop_listening();

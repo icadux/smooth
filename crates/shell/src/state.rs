@@ -79,6 +79,8 @@ pub enum Quick {
     Bluetooth,
     Sound,
     Power,
+    /// What game mode does.
+    Game,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,6 +150,8 @@ pub enum Slide {
     Brightness(isize),
     App(String),
     Seek,
+    /// How loud music is while somebody plays.
+    Music,
     Tint,
     IconSize,
 }
@@ -264,6 +268,9 @@ pub enum Act {
     Quit,
     RestartExplorer,
     CachePick(usize),
+    GameMode(bool),
+    /// Change one of its settings, and act on it if it is on.
+    GameSet(Change),
     CacheClean,
 }
 
@@ -451,6 +458,7 @@ pub struct State {
     /// The length of the timer is being chosen.
     pub timer_pick: bool,
     pub cache: Cache,
+    pub game_mode: bool,
 
     // The interface itself.
     pub tab: Tab,
@@ -539,6 +547,7 @@ impl State {
             timer: None,
             timer_pick: false,
             cache: Default::default(),
+            game_mode: false,
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,

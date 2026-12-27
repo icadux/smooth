@@ -290,6 +290,17 @@ pub struct Alerts {
 pub struct Games {
     pub step_aside: bool,
     pub exes: Vec<String>,
+    // What game mode does.
+    pub quiet: bool,
+    pub hide_bar: bool,
+    pub wallpaper: bool,
+    pub priority: bool,
+    /// Programs that keep their priority.
+    pub keep: Vec<String>,
+    pub music: bool,
+    pub music_volume: f32,
+    /// By itself, when a game starts.
+    pub auto: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -399,7 +410,7 @@ impl Default for Alerts {
 }
 impl Default for Games {
     fn default() -> Self {
-        Self { step_aside: true, exes: vec![] }
+        Self { step_aside: true, exes: vec![], quiet: true, hide_bar: true, wallpaper: true, priority: true, keep: vec![], music: false, music_volume: 0.4, auto: false }
     }
 }
 impl Default for Feeds {
@@ -482,6 +493,7 @@ impl Config {
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         self.home.step_timer(0);
         self.bar.sound_pair.truncate(2);
+        self.games.music_volume = if self.games.music_volume.is_finite() { self.games.music_volume.clamp(0.0, 1.0) } else { 0.4 };
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };

@@ -2,6 +2,7 @@
 #![allow(non_snake_case)] // for `IPolicyConfig`, whose names are not ours
 use crate::util::{process_path, take};
 use crate::Post;
+use smooth_core::sound::plays;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
@@ -34,6 +35,18 @@ pub struct Sound {
     pub device: String,
     pub devices: Vec<Device>,
     pub sessions: Vec<Session>,
+    /// The program whose volume was changed last from here.
+    pub turned: Option<Turned>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Turned {
+    /// As it was asked for.
+    pub app: String,
+    pub exe: String,
+    pub volume: f32,
+    pub muted: bool,
+    /// Goes up with every change, so the same volume twice is still news.
+    pub count: u32,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
@@ -45,6 +58,11 @@ pub enum Cmd {
     Device(String),
     Session(String, f32),
     SessionMute(String, bool),
+    /// One program louder or quieter, by hundredths. Goes by its path or by the name it has as a player.
+    AppStep(String, i32),
+    AppMute(String),
+    /// Turn a player to this volume for a while; `None` gives it back what it had.
+    Music(Option<(String, f32)>),
     /// Keep the per-app list fresh; only while someone is looking at it.
     Watch(bool),
 }
@@ -164,6 +182,19 @@ fn controls(d: &IMMDevice) -> Result<Vec<Control>> {
         Ok(out)
     }
 }
+/// What a player plays through. One that hides behind a name that says nothing is the only one that plays.
+fn of_app(d: &IMMDevice, app: &str) -> Vec<Control> {
+    let mut all = controls(d).unwrap_or_default();
+    if all.iter().any(|c| plays(app, &c.2)) {
+        all.retain(|c| plays(app, &c.2));
+        return all;
+    }
+    all.retain(|c| !c.2.is_empty() && unsafe { c.0.GetState() }.is_ok_and(|s| s == AudioSessionStateActive));
+    if app.contains(":\\") || all.iter().any(|c| c.2 != all[0].2) {
+        all.clear();
+    }
+    all
+}
 fn sessions(d: &IMMDevice) -> Vec<Session> {
     let mut out: Vec<Session> = vec![];
     for (c, v, exe) in controls(d).unwrap_or_default() {
@@ -236,6 +267,9 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
         let mut last = Sound::default();
         let mut watch = false;
+        let mut turned: Option<Turned> = None;
+        // The volume players had before, and the one they were given.
+        let mut lent: Vec<(String, f32, f32)> = vec![];
         let mut next = Cmd::Refresh;
         // Taken from the queue, but not yet its turn.
         let mut kept = None;
@@ -280,6 +314,41 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                             let _ = s.SetMute(*m, std::ptr::null());
                         }
                     }
+                    Cmd::AppStep(app, _) | Cmd::AppMute(app) => {
+                        let list = of_app(d, app);
+                        if let Some((_, first, exe)) = list.first() {
+                            let (was, silent) = (first.GetMasterVolume().unwrap_or(1.0), first.GetMute().is_ok_and(|m| m.as_bool()));
+                            let (volume, muted) = match &next {
+                                Cmd::AppStep(_, n) => ((((was * 100.0).round() + *n as f32) / 100.0).clamp(0.0, 1.0), false),
+                                _ => (was, !silent),
+                            };
+                            for (_, s, _) in &list {
+                                let _ = s.SetMasterVolume(volume, std::ptr::null());
+                                let _ = s.SetMute(muted, std::ptr::null());
+                            }
+                            turned = Some(Turned { app: app.clone(), exe: exe.clone(), volume, muted, count: turned.as_ref().map_or(0, |t| t.count.wrapping_add(1)) });
+                        }
+                    }
+                    Cmd::Music(Some((app, x))) => {
+                        for (_, s, exe) in of_app(d, app) {
+                            let was = s.GetMasterVolume().unwrap_or(1.0);
+                            if s.SetMasterVolume(x.clamp(0.0, 1.0), std::ptr::null()).is_ok() {
+                                match lent.iter_mut().find(|l| l.0 == exe) {
+                                    Some(l) => l.2 = *x,
+                                    None => lent.push((exe, was, *x)),
+                                }
+                            }
+                        }
+                    }
+                    Cmd::Music(None) => {
+                        let list = controls(d).unwrap_or_default();
+                        for (exe, was, given) in lent.drain(..) {
+                            // Whoever has turned it since then wants it that way.
+                            for (_, s, _) in list.iter().filter(|c| c.2 == exe && c.1.GetMasterVolume().is_ok_and(|v| (v - given).abs() < 0.01)) {
+                                let _ = s.SetMasterVolume(was, std::ptr::null());
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -295,7 +364,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
-            let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), ..Default::default() };
+            let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), turned: turned.clone(), ..Default::default() };
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());
@@ -322,6 +391,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                     (Cmd::Refresh, _) | (Cmd::Volume(_), Cmd::Volume(_)) => next = c,
                     (Cmd::Session(a, _), Cmd::Session(b, _)) if a == b => next = c,
                     (Cmd::Step(a), Cmd::Step(b)) => next = Cmd::Step(a + b),
+                    (Cmd::AppStep(x, a), Cmd::AppStep(y, b)) if x == y => next = Cmd::AppStep(x.clone(), a + b),
                     _ => {
                         kept = Some(c);
                         break;
