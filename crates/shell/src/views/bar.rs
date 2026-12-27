@@ -131,6 +131,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
+            Pill::Chat => (tr("Answering…").into(), Act::Toggle(What::Chat)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
@@ -738,6 +739,13 @@ fn pill(f: &mut Flow, st: &State) {
             f.text(&spaced(&k.digits), 16.0, 600, c.text);
             f.gap(10.0);
             f.icon(if k.copied { g::CHECK } else { g::COPY }, 14.0, if k.copied { c.good } else { c.dim });
+            f.gap(18.0);
+        }
+        Pill::Chat => {
+            f.gap(18.0);
+            f.icon(g::CHAT, 16.0, c.accent);
+            f.gap(11.0);
+            f.text(tr("Answering…"), 13.0, 600, c.text);
             f.gap(18.0);
         }
         Pill::Brief => {

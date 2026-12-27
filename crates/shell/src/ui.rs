@@ -85,6 +85,9 @@ pub mod g {
     pub const EDIT: char = '\u{E70F}';
     pub const GAME: char = '\u{E7FC}';
     pub const MUSIC: char = '\u{E8D6}';
+    pub const CHAT: char = '\u{E8BD}';
+    pub const LIST: char = '\u{E700}';
+    pub const SEND: char = '\u{E724}';
     pub const BROOM: char = '\u{EA99}';
     pub const SWAP: char = '\u{E8AB}';
     pub const KEY: char = '\u{E8D7}';
@@ -160,6 +163,8 @@ impl PartialEq for Drawn {
 /// Everything a view declares besides what it paints.
 #[derive(Default, Clone)]
 pub struct Out {
+    /// What `reveal` brings into view, if that is not the ring.
+    pub show: Option<Rect>,
     pub spots: Vec<Spot>,
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,

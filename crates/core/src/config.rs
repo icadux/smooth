@@ -246,6 +246,10 @@ pub struct Home {
     pub focus_minutes: i64,
     /// The length chosen for the timer last.
     pub timer_minutes: i64,
+    /// The field that asks Claude.
+    pub chat: bool,
+    /// The conversations next to the open one.
+    pub chat_list: bool,
 }
 impl Home {
     pub const TIMER_STEP: i64 = 5;
@@ -394,7 +398,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, timer_minutes: 40 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, timer_minutes: 40, chat: true, chat_list: true }
     }
 }
 impl Default for WeatherCfg {

@@ -435,6 +435,7 @@ impl App {
                 self.st.cache.freed = None;
                 self.dirty |= topic::VIEW;
             }
+            Act::Talk(t) => self.chat_act(t),
             Act::GameMode(on) => self.game_mode(on, true),
             Act::GameSet(f) => {
                 self.set(|c| f(c));
@@ -586,7 +587,9 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
-            Field::Search | Field::Filter | Field::Clips => {}
+            Field::Search | Field::Filter | Field::Clips | Field::ChatFilter => {}
+            Field::Chat => self.chat_send(),
+            Field::ChatName => self.set_field(Some(Field::Chat)),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
@@ -671,6 +674,7 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::ChatName => self.chat_named(),
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

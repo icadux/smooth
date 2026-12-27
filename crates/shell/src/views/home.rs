@@ -41,6 +41,9 @@ fn agenda_height(st: &State) -> f32 {
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
+    if h.chat {
+        y += 44.0 + 10.0;
+    }
     if h.media && st.track.is_some() {
         y += 116.0 + 10.0;
     }
@@ -78,6 +81,16 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
+    if h.chat {
+        let mut r = a.cut_top(44.0);
+        a.cut_top(10.0);
+        let old = r.cut_right(44.0);
+        r.cut_right(8.0);
+        ui.field(r, Field::Chat, tr("What do you need?"), Some(g::CHAT), 13.5);
+        ui.p.fill(old, 14.0, c.card);
+        ui.p.icon(g::LIST, old, 15.0, c.dim);
+        ui.spot(old, tr("Conversations"), 14.0, Act::Open(What::Chat)).tip = Some(tr("Conversations").into());
+    }
     if h.media && st.track.is_some() {
         media(ui, a.cut_top(116.0));
         a.cut_top(10.0);

@@ -2,6 +2,7 @@
 pub mod agents;
 pub mod bubble;
 pub mod calc;
+pub mod chat;
 pub mod cleanup;
 pub mod codes;
 pub mod config;

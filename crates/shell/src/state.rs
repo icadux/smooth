@@ -47,6 +47,32 @@ pub enum What {
     Welcome(u8),
     /// Emptying caches.
     Cache,
+    /// Talking with Claude.
+    Chat,
+}
+
+/// The conversations with Claude.
+#[derive(Clone, Debug, Default)]
+pub struct Talks {
+    pub chats: Vec<smooth_core::chat::Chat>,
+    pub open: Option<u64>,
+    /// The one that is being answered.
+    pub busy: Option<u64>,
+    pub rename: Option<u64>,
+    /// How many at the top of the list are scrolled away.
+    pub first: usize,
+    /// Stay at the end while the answer grows.
+    pub follow: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Talk {
+    New,
+    Open(u64),
+    Stop,
+    /// Show or hide the conversations.
+    List,
+    Rename(u64),
+    Delete(u64),
 }
 
 /// What is known about the caches.
@@ -89,6 +115,9 @@ pub enum Menu {
     StartApp(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
+    Chat(u64),
+    /// Asks first.
+    ChatDelete(u64),
     File(String),
     Bar,
     Power,
@@ -142,6 +171,9 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    Chat,
+    ChatFilter,
+    ChatName,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -270,6 +302,7 @@ pub enum Act {
     Quit,
     RestartExplorer,
     CachePick(usize),
+    Talk(Talk),
     GameMode(bool),
     /// Change one of its settings, and act on it if it is on.
     GameSet(Change),
@@ -378,6 +411,8 @@ pub enum Pill {
     Agents,
     Volume,
     Brief,
+    /// Claude is answering.
+    Chat,
     Toast,
     Shot,
     Code,
@@ -461,6 +496,7 @@ pub struct State {
     pub timer_pick: bool,
     pub cache: Cache,
     pub game_mode: bool,
+    pub talk: Talks,
 
     // The interface itself.
     pub tab: Tab,
@@ -550,6 +586,7 @@ impl State {
             timer_pick: false,
             cache: Default::default(),
             game_mode: false,
+            talk: Default::default(),
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
@@ -658,6 +695,8 @@ impl State {
             Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
+        } else if self.talk.busy.is_some() {
+            Pill::Chat
         } else if self.timer.is_some() {
             Pill::Timer
         } else if self.track.as_ref().is_some_and(|t| t.playing) {

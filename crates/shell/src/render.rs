@@ -161,6 +161,21 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "menu-bar" => What::Menu(Menu::Bar),
+        "chat" | "chat-new" | "chat-busy" => {
+            use smooth_core::chat::{Chat, Message};
+            let said = |mine, text: &str| Message { mine, text: text.into(), failed: false };
+            let chat = |id, ago: i64, title: &str, messages| Chat { id, title: title.into(), at: st.now - ago * 86400, messages, ..Default::default() };
+            let busy = name == "chat-busy";
+            st.talk.chats = vec![
+                chat(4, 0, "Three names for a summer campaign", vec![said(true, "I need three names for a summer campaign of a phone shop"), said(false, "Here are three:\n\n- **Verão em Dia**: says that the phone is ready for the holidays\n- **Sol na Tela**: short, and easy to read on a banner\n- **Troca de Verão**: tells at once that there is a trade-in\n\nThe second one works best in a vertical video, because it fits in one line."), said(true, "Make the second one shorter"), said(false, if busy { "" } else { "**Sol na Tela** is already three words. Shorter still: *Tela Sol*." })]),
+                chat(3, 0, "Reply to a client about a deadline", vec![]),
+                chat(2, 1, "Which codec for Instagram", vec![]),
+                chat(1, 4, "Shopping list for the weekend", vec![]),
+            ];
+            st.talk.open = (name != "chat-new").then_some(4);
+            st.talk.busy = busy.then_some(4);
+            What::Chat
+        }
         "cache" | "cache-busy" => {
             st.cache.picked = smooth_core::cleanup::Kind::ALL.map(|k| k.usual());
             st.cache.busy = (name == "cache-busy").then_some("After Effects");
@@ -240,6 +255,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
+                    "chat" => st.talk.busy = Some(1),
                     "brief" => st.brief = Some(Brief { glyph: g::HEADPHONES, text: tr("Sound on the headset").into(), level: None, until: soon }),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}

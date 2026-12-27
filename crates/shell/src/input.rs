@@ -630,6 +630,14 @@ impl App {
             }
             return;
         }
+        if let Some(r) = self.screens[n].surface(slot).filter(|s| s.what == What::Chat).map(|s| s.rect) {
+            if self.st.cfg.home.chat_list && x < r.x + crate::views::chat::LIST {
+                let steps = self.notches(delta);
+                return self.chat_wheel(steps);
+            }
+            // Whoever looks back does not want to be pulled to the end.
+            self.st.talk.follow = false;
+        }
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
             let what = s.what.clone();
             s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)
@@ -666,6 +674,7 @@ impl App {
         match self.panel()? {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
+            What::Chat => Some(Field::Chat),
             _ => None,
         }
     }
@@ -798,6 +807,10 @@ impl App {
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
+            Field::ChatFilter => {
+                self.st.talk.first = 0;
+                self.dirty |= topic::CHAT;
+            }
             _ => {}
         }
     }
@@ -820,7 +833,7 @@ impl App {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::ChatFilter) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);

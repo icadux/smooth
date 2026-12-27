@@ -107,6 +107,7 @@ pub struct Unsaved {
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
+    pub chats: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -203,6 +204,7 @@ pub struct App {
     pub revealed: Option<isize>,
     pub game: bool,
     pub mode: crate::game::Mode,
+    pub answer: crate::claude::Answer,
     visible: bool,
     /// The player whose sound moves the bars.
     listening: Option<String>,
@@ -286,6 +288,7 @@ impl App {
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
+        st.talk.chats = store::load(&file("chats.json"));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
@@ -338,6 +341,7 @@ impl App {
             revealed: None,
             game: false,
             mode: Default::default(),
+            answer: Default::default(),
             visible: true,
             listening: None,
             used: (String::new(), util::now()),
@@ -1160,6 +1164,7 @@ impl App {
                 self.dirty |= topic::VIEW;
                 self.measure_cache();
             }
+            Msg::Said(id, s) => self.chat_said(id, s),
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
                 if st.update.busy() {
@@ -1744,6 +1749,12 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
+            What::Chat => {
+                (self.st.talk.first, self.st.talk.rename, self.st.talk.follow) = (0, None, true);
+                self.st.drafts.remove(&Field::ChatFilter);
+                self.reveal = true;
+                self.set_field(Some(Field::Chat));
+            }
             What::Cache => {
                 self.st.cache.picked = smooth_core::cleanup::Kind::ALL.map(|k| k.usual());
                 self.st.cache.freed = None;
@@ -2253,6 +2264,9 @@ impl App {
         if u.screen {
             ok &= store::save(&file("screen.json"), &st.screen).is_ok();
         }
+        if u.chats {
+            ok &= store::save(&file("chats.json"), &st.talk.chats).is_ok();
+        }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
             self.unsaved = u;
@@ -2265,6 +2279,7 @@ impl App {
     }
     fn leave(&mut self) {
         self.game_mode(false, false);
+        self.answer.stop();
         self.screen_time();
         self.save();
         audio::stop_listening();

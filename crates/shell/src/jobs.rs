@@ -59,6 +59,8 @@ pub enum Msg {
     /// How much each cache holds, and who needs theirs right now.
     Cache(os::cache::Sizes, Option<&'static str>),
     Cleaned(u64),
+    /// Something about the answer in a conversation.
+    Said(u64, crate::claude::Said),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
