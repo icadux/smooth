@@ -5,14 +5,14 @@
 use crate::effect::Effect;
 use crate::gfx::Gfx;
 use smooth_motion::{Animated, Spring};
-use smooth_shapes::color::{Color, Palette};
+use smooth_shapes::color::{Color, Finish, Palette};
 use smooth_shapes::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Foundation::{IReference, PropertyValue, TimeSpan};
-use windows::Graphics::Effects::IGraphicsEffectSource;
+use windows::Graphics::Effects::{IGraphicsEffect, IGraphicsEffectSource};
 use windows::UI::Composition::*;
 use windows_numerics::{Vector2, Vector3};
 
@@ -25,6 +25,16 @@ pub fn single(v: f32) -> Result<IReference<f32>> {
 }
 pub fn span(d: Duration) -> TimeSpan {
     TimeSpan { Duration: (d.as_nanos() / 100) as i64 }
+}
+
+/// How the light along the top fades.
+pub const SHEEN: [(f32, f32); 3] = [(0.0, 1.0), (0.4, 0.3), (1.0, 0.0)];
+pub fn edge_width(f: Finish) -> f32 {
+    match f {
+        Finish::Frosted => 1.0,
+        Finish::Liquid => 1.5,
+        Finish::Prism => 1.7,
+    }
 }
 
 /// How the glass is made; shared by all pieces on one screen.
@@ -92,6 +102,8 @@ pub struct Glass {
     props: CompositionPropertySet,
     backdrop: SpriteVisual,
     tint: SpriteVisual,
+    /// Light caught along the top of clear glass.
+    sheen: SpriteVisual,
     shadow: SpriteVisual,
     rim: ShapeVisual,
     /// Clipped to the shape; its origin is the overlay's origin.
@@ -144,6 +156,11 @@ impl Glass {
             v.StartAnimation(h!("Size"), &size)?;
             body.Children()?.InsertAtTop(v)?;
         }
+        let sheen = c.CreateSpriteVisual()?;
+        sheen.StartAnimation(h!("Offset"), &pos3)?;
+        sheen.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, Min(g.h * 0.4, 22))"))?)?;
+        sheen.SetIsVisible(false)?;
+        body.Children()?.InsertAtTop(&sheen)?;
         let content = c.CreateContainerVisual()?;
         body.Children()?.InsertAtTop(&content)?;
         let above = c.CreateContainerVisual()?;
@@ -170,6 +187,7 @@ impl Glass {
             props,
             backdrop,
             tint,
+            sheen,
             shadow,
             rim,
             content,
@@ -201,21 +219,34 @@ impl Glass {
         Ok(x)
     }
 
+    /// What is behind, as this glass lets it through.
+    fn seen(&self, behind: &CompositionBrush, saturation: Option<f32>, p: &Palette) -> Result<CompositionEffectBrush> {
+        let mut fx: IGraphicsEffectSource = CompositionEffectSourceParameter::Create(h!("behind"))?.cast()?;
+        if let Some(s) = saturation {
+            fx = Effect::saturation(fx, s).cast()?;
+        }
+        // Only what is bright is dimmed much. White glass lifts what is dark instead.
+        if p.passes < 1.0 {
+            fx = if p.dark { Effect::curve(fx, p.passes, 0.75, 0.0) } else { Effect::curve(fx, p.passes, 1.0, 1.0 - p.passes) }.cast()?;
+        }
+        let brush = self.gfx.compositor.CreateEffectFactory(&fx.cast::<IGraphicsEffect>()?)?.CreateBrush()?;
+        brush.SetSourceParameter(h!("behind"), behind)?;
+        Ok(brush)
+    }
+
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
         let c = &self.gfx.compositor;
         match &s.backdrop {
             Backdrop::Live => {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
                     // Raw blur washes colours out; put some life back.
-                    let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
-                    let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
-                    brush.SetSourceParameter(h!("behind"), &behind)?;
+                    let brush = self.seen(&behind.cast()?, Some(if p.dark { 1.55 } else { 1.35 }), p)?;
                     self.backdrop.SetBrush(&brush)?;
                 } else {
                     self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
                 }
             }
+            Backdrop::Wallpaper(b) if p.passes < 1.0 => self.backdrop.SetBrush(&self.seen(b, None, p)?)?,
             Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
@@ -249,10 +280,24 @@ impl Glass {
 
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
-        self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
+        rim.SetEndPoint(Vector2 { X: if p.finish == Finish::Prism { 1.0 } else { 0.0 }, Y: 1.0 })?;
+        for (i, col) in p.edge.iter().enumerate() {
+            rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(i as f32 / 4.0, ui_color(*col))?)?;
+        }
+        let line = self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?;
+        line.SetStrokeBrush(&rim)?;
+        line.SetStrokeThickness(edge_width(p.finish))?;
+
+        if p.sheen.a > 0.0 {
+            let b = c.CreateLinearGradientBrush()?;
+            b.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+            b.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+            for (at, k) in SHEEN {
+                b.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(p.sheen.alpha(p.sheen.a * k)))?)?;
+            }
+            self.sheen.SetBrush(&b)?;
+        }
+        self.sheen.SetIsVisible(p.sheen.a > 0.0)?;
 
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;

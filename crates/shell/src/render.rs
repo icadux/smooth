@@ -5,7 +5,7 @@ use crate::ui::*;
 use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
-use smooth_core::color::{rgb, Color, Palette};
+use smooth_core::color::{rgb, Color};
 use smooth_core::config::{Agents, Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`
+/// `what out.png [light] [en|pl|ru|…] [scale=1.5] [finish=liquid] [wall=picture.jpg] [accent=#rrggbb]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -40,6 +40,10 @@ pub fn run(args: &[String]) -> Result<()> {
         gfx.shared.set_locale(smooth_core::i18n::tag());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        if let Some(f) = val("finish") {
+            st.cfg.look.finish = if f == "prism" { smooth_core::color::Finish::Prism } else { smooth_core::color::Finish::Liquid };
+            st.pal = st.cfg.look.palette(st.pal.dark, st.accent);
+        }
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
@@ -91,7 +95,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "own-colour" => {
             let c = Color::parse("#c45cff")?;
             st.cfg.look.accent = c.hex();
-            st.pal = Palette::new(st.pal.dark, c, st.cfg.look.tint);
+            st.pal = st.cfg.look.palette(st.pal.dark, c);
             st.drafts.insert(Field::Colour, smooth_core::edit::TextBox::new(&c.hex()));
             What::Settings(page("look")?)
         }
@@ -592,8 +596,15 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
         let g = i as f32 * 1.6;
         p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
     }
-    p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
-    p.stroke(r, radius, 1.0, st.pal.rim);
+    let c = &st.pal;
+    // The shadow lies under it here, so there is less left to dim.
+    p.fill(r, radius, if c.dark { Color::BLACK } else { Color::WHITE }.alpha((1.0 - c.passes) * if c.dark { 0.25 } else { 1.0 }));
+    p.fill_gradient(r, radius, &[(0.0, c.tint.0), (1.0, c.tint.1)], false);
+    if c.sheen.a > 0.0 {
+        let far = (22.0 / r.h).min(0.4);
+        p.fill_gradient(r, radius, &smooth_compose::glass::SHEEN.map(|(at, k)| (at * far, c.sheen.alpha(c.sheen.a * k))), false);
+    }
+    p.stroke_gradient(r, radius, smooth_compose::glass::edge_width(c.finish), &c.edge, c.finish == smooth_core::color::Finish::Prism);
 }
 
 /// One view the way the compositor would show it.
@@ -718,7 +729,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
         st.wallpaper = Some(Bitmap::new(p.w, p.h, p.bgra));
     }
-    st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
+    st.pal = st.cfg.look.palette(dark, st.accent);
     let app = |id: &str, name: &str, t: &str| os::apps::App { id: id.into(), name: name.into(), target: t.into(), ..Default::default() };
     st.apps = vec![
         app("Microsoft.Windows.Explorer", "Explorer", ""),

@@ -1,5 +1,5 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
-use crate::color::Color;
+use crate::color::{Color, Finish, Palette};
 use crate::feeds::Town;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -190,8 +190,11 @@ pub struct General {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
+    pub finish: Finish,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
+    /// The same for clear finishes, from 0.05.
+    pub clear_tint: f32,
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
@@ -406,12 +409,32 @@ impl Default for General {
         }
     }
 }
+impl Look {
+    /// The tint of the finish that is on, and the range it may have.
+    pub fn tint_now(&self) -> (f32, f32, f32) {
+        if self.finish == Finish::Frosted {
+            (self.tint, 0.3, 0.95)
+        } else {
+            (self.clear_tint, 0.05, 0.95)
+        }
+    }
+    /// `at`: 0..=1 of that range.
+    pub fn set_tint(&mut self, at: f32) {
+        let (_, from, to) = self.tint_now();
+        *(if self.finish == Finish::Frosted { &mut self.tint } else { &mut self.clear_tint }) = from + (to - from) * at;
+    }
+    pub fn palette(&self, dark: bool, accent: Color) -> Palette {
+        Palette::finished(dark, accent, self.tint_now().0, self.finish)
+    }
+}
 impl Default for Look {
     fn default() -> Self {
         Self {
             theme: Theme::Auto,
             glass: Glass::Live,
+            finish: Finish::Frosted,
             tint: 0.62,
+            clear_tint: 0.14,
             accent: String::new(),
             font: String::new(),
             style: MotionStyle::Springy,
@@ -583,6 +606,7 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.look.clear_tint = if self.look.clear_tint.is_finite() { self.look.clear_tint.clamp(0.05, 0.95) } else { 0.14 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();

@@ -135,6 +135,18 @@ pub fn readable(mut out: Color) -> Color {
     out
 }
 
+/// How the surface of the glass is worked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Finish {
+    #[default]
+    Frosted,
+    /// Nearly clear, with a bright edge and light caught along the top.
+    Liquid,
+    /// The same with an edge that splits the light into its colours.
+    Prism,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
@@ -157,12 +169,54 @@ pub struct Palette {
     /// The opaque fallback when Windows' transparency effects are off.
     pub solid: Color,
     pub rim: Color,
+    pub finish: Finish,
+    /// The edge in even steps, from top to bottom, or from corner to corner for `Prism`.
+    pub edge: [Color; 5],
+    /// Light along the top; nothing on frosted glass.
+    pub sheen: Color,
+    /// How much of the brightest light behind comes through before the tint, so that text stays readable.
+    pub passes: f32,
     pub good: Color,
     pub warn: Color,
     pub bad: Color,
 }
 
+/// An edge lit from above.
+fn fading(a: f32) -> [Color; 5] {
+    [1.0, 0.825, 0.65, 0.475, 0.3].map(|k| Color::WHITE.alpha(a * k))
+}
+
 impl Palette {
+    /// `strength`: how much colour is in the glass; clear finishes take far less than frosted glass.
+    pub fn finished(dark: bool, accent: Color, strength: f32, finish: Finish) -> Self {
+        let mut p = Self::new(dark, accent, strength);
+        if finish == Finish::Frosted {
+            return p;
+        }
+        p.finish = finish;
+        let s = strength.clamp(0.05, 0.95);
+        let (h, _, _) = accent.hsl();
+        let bright = if dark { 0.92 } else { 1.0 };
+        if dark {
+            p.tint = (Color::from_hsl(h, 0.22, 0.085).alpha(s), Color::from_hsl(h, 0.26, 0.055).alpha((s + 0.08).min(0.97)));
+            (p.dim, p.faint) = (Color::WHITE.alpha(0.8), Color::WHITE.alpha(0.6));
+            (p.card, p.well) = (Color::WHITE.alpha(0.09), Color::WHITE.alpha(0.09));
+            (p.track, p.line) = (Color::WHITE.alpha(0.17), Color::WHITE.alpha(0.13));
+        } else {
+            p.tint = (Color::from_hsl(h, 0.28, 0.97).alpha(s), Color::from_hsl(h, 0.28, 0.93).alpha((s + 0.07).min(0.97)));
+            (p.dim, p.faint) = (Color::BLACK.alpha(0.74), Color::BLACK.alpha(0.56));
+            p.card = Color::WHITE.alpha(0.5);
+        }
+        p.rim = Color::WHITE.alpha(bright);
+        p.edge = match finish {
+            Finish::Prism => [0x7dd3fc, 0xffffff, 0xf0abfc, 0xfde68a, 0x6ee7b7].map(|c| rgb(c).alpha(bright)),
+            // Bright above, nearly gone at the sides, back again below.
+            _ => [1.0, 0.62, 0.45, 0.5, 0.85].map(|k| Color::WHITE.alpha(bright * k)),
+        };
+        p.sheen = Color::WHITE.alpha(if dark { 0.2 } else { 0.4 });
+        p.passes = if dark { 0.48 } else { 0.45 };
+        p
+    }
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
         let (h, _, _) = accent.hsl();
         let strength = strength.clamp(0.3, 0.95);
@@ -186,6 +240,10 @@ impl Palette {
                 tint: (base.alpha(strength), deep.alpha((strength + 0.08).min(0.97))),
                 solid: Color::from_hsl(h, 0.10, 0.09),
                 rim: Color::WHITE.alpha(0.16),
+                finish: Finish::Frosted,
+                edge: fading(0.16),
+                sheen: Color::WHITE.alpha(0.0),
+                passes: 1.0,
                 good: rgb(0x4ade80),
                 warn: rgb(0xfbbf24),
                 bad: rgb(0xf87171),
@@ -214,6 +272,10 @@ impl Palette {
                 tint: (base.alpha(strength), base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6).alpha((strength + 0.06).min(0.97))),
                 solid: Color::from_hsl(h, 0.16, 0.95),
                 rim: Color::WHITE.alpha(0.7),
+                finish: Finish::Frosted,
+                edge: fading(0.7),
+                sheen: Color::WHITE.alpha(0.0),
+                passes: 1.0,
                 good: rgb(0x16a34a),
                 warn: rgb(0xb45309),
                 bad: rgb(0xdc2626),
@@ -258,6 +320,23 @@ mod tests {
         assert!(!(20.0..=330.0).contains(&h), "{h}");
         assert_eq!(accent(&img(0x404040, 100)), None);
         assert_eq!(accent(&[]), None);
+    }
+    #[test]
+    fn text_is_readable_on_clear_glass_whatever_is_behind() {
+        for finish in [Finish::Liquid, Finish::Prism] {
+            for dark in [true, false] {
+                for strength in [0.05, 0.2, 0.9] {
+                    let p = Palette::finished(dark, rgb(0xfb923c), strength, finish);
+                    for behind in [Color::BLACK, rgb(0x808080), Color::WHITE] {
+                        let through = if dark { Color::BLACK } else { Color::WHITE }.mix(behind, p.passes);
+                        for t in [p.tint.0, p.tint.1] {
+                            let glass = through.mix(t.alpha(1.0), t.a);
+                            assert!(p.text.contrast(glass) >= 4.0, "{finish:?} dark {dark} {strength} {behind:?}: {}", p.text.contrast(glass));
+                        }
+                    }
+                }
+            }
+        }
     }
     #[test]
     fn text_is_readable_on_every_accent() {

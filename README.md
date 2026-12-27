@@ -242,5 +242,6 @@ MIT or Apache 2.0. How to ask headsets for their battery comes from [HeadsetCont
 from the taskbar Solis, both under the GPL, and how to ask keyboards of Aula from
 [aula-f99-pro-hub](https://github.com/xx12ek/aula-f99-pro-hub) and
 [halobattery-mchose-zh](https://github.com/baigegege/halobattery-mchose-zh). Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
+Liquid glass and prism follow the finishes of [Balam Shell](https://github.com/BanBalam/balam-shell), a shell inspired by Smooth.
 
 Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.

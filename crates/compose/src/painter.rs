@@ -263,6 +263,15 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b, width, None) }
         }
     }
+    /// `edge`: colours in even steps, from top to bottom or from corner to corner.
+    pub fn stroke_gradient(&self, a: Rect, radius: f32, width: f32, edge: &[Color], corners: bool) {
+        let a = a.inset(width / 2.0, width / 2.0);
+        let q = (radius - width / 2.0).max(0.0).min(a.w / 2.0).min(a.h / 2.0);
+        let stops: Vec<_> = edge.iter().enumerate().map(|(i, c)| (i as f32 / (edge.len() - 1).max(1) as f32, *c)).collect();
+        if let Some(b) = self.gradient(&stops, (a.x, a.y), (if corners { a.right() } else { a.x }, a.bottom())) {
+            unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b, width, None) }
+        }
+    }
     pub fn circle(&self, x: f32, y: f32, radius: f32, col: Color) {
         if let Some(b) = self.brush(col) {
             unsafe { self.dc.FillEllipse(&D2D1_ELLIPSE { point: v2(x, y), radiusX: radius, radiusY: radius }, &b) }

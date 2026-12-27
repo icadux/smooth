@@ -574,7 +574,7 @@ impl App {
                 }
             }
             Slide::Music => self.set(|c| c.games.music_volume = (v * 20.0).round() / 20.0),
-            Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Tint => self.set(|c| c.look.set_tint(v)),
             Slide::Colour(which) => {
                 let mut h = self.st.own_hsl();
                 match which {
