@@ -206,6 +206,8 @@ pub struct Bar {
     pub sound_pair: Vec<crate::sound::Output>,
     /// The name of the output next to its icon.
     pub sound_name: bool,
+    /// Say in the pill how loud it is after a change. The bar moves for that.
+    pub volume_in_pill: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -388,6 +390,7 @@ impl Default for Bar {
             disk: DiskShows::Free,
             sound_pair: vec![],
             sound_name: false,
+            volume_in_pill: false,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),

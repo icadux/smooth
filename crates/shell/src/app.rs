@@ -989,7 +989,7 @@ impl App {
                         self.instead_of_bubble();
                     }
                     // Seen in the card anyway if that is open.
-                    if let Some(t) = one.filter(|_| self.panel() != Some(&What::Player)) {
+                    if let Some(t) = one.filter(|_| self.st.cfg.bar.volume_in_pill && self.panel() != Some(&What::Player)) {
                         let name = self.st.app_name(&t.exe);
                         self.brief(if t.muted { crate::ui::g::MUTE } else { crate::ui::g::SPEAKER }, name, Some(if t.muted { 0.0 } else { t.volume }));
                     }
