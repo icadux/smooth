@@ -465,6 +465,7 @@ impl App {
                         Act::App(id) if slot == Slot::Bar(Island::Apps) && self.st.cfg.bar.middle_click_closes => self.act(Act::CloseApp(id), at),
                         Act::App(id) => self.act(Act::NewWindow(id), at),
                         Act::Window(w) => self.act(Act::CloseWindow(w), at),
+                        Act::SwapSound if matches!(slot, Slot::Bar(_)) => self.act(Act::Mute, at),
                         _ => {}
                     },
                 }
@@ -606,8 +607,15 @@ impl App {
     fn wheel(&mut self, h: isize, delta: i32, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].desktop_point(sx, sy);
-        let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
-        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
+        let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
+        if place.and_then(|p| self.screens[n].spot(slot, p)).is_some_and(|(s, _)| matches!(s.act, Act::TimerStep(_))) {
+            let steps = self.notches(delta);
+            if steps != 0 {
+                self.timer_step(steps as i64);
+            }
+            return;
+        }
+        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status | Island::Sound)));
         if bar {
             // Fine wheels send many small steps.
             self.turned += delta;
@@ -625,6 +633,13 @@ impl App {
         self.hover = None;
         self.point(n, Some((x, y)));
         self.point_clip();
+    }
+    /// Whole notches of the wheel; what is left over counts for the next time.
+    pub fn notches(&mut self, delta: i32) -> i32 {
+        self.turned += delta;
+        let n = self.turned / 120;
+        self.turned -= n * 120;
+        n
     }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {

@@ -156,6 +156,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Windows(id.into())
         }
         "carried" => What::Carried(61),
+        "timer-pick" => {
+            st.timer_pick = true;
+            What::Home
+        }
+        "menu-bar" => What::Menu(Menu::Bar),
+        "cache" | "cache-busy" => {
+            st.cache.picked = smooth_core::cleanup::Kind::ALL.map(|k| k.usual());
+            st.cache.busy = (name == "cache-busy").then_some("After Effects");
+            What::Cache
+        }
         "quick" => What::Quick(Quick::Main),
         "tray-quick" | "tray-pins" | "tray-bar" => {
             for (id, label) in [
@@ -226,6 +236,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
+                    "brief" => st.brief = Some(Brief { glyph: g::HEADPHONES, text: tr("Sound on the headset").into(), level: None, until: soon }),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }
@@ -489,7 +500,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Sound, Island::Ai, Island::Disk, Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
@@ -554,6 +565,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             st.wins.push(os::wins::Win { hwnd: *w, title: title.into(), aumid: t.id.clone(), exe: String::new(), pid: 1, minimized: w % 4 == 3, monitor: 1 });
         }
     }
+    st.cache.sizes = Some([18_400_000_000, 46_100_000_000, 9_300_000_000, 2_100_000_000, 410_000_000, 1_300_000_000, 5_200_000_000]);
     st.active = 21;
     st.attention.insert(61);
     st.switch = st.wins.iter().map(|w| w.hwnd).collect();

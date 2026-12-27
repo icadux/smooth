@@ -59,7 +59,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
-        Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
+        Quick::Sound => (PAD * 2.0 + 48.0 + 46.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
     (W, h.min(ctx.h - 24.0))
@@ -85,7 +85,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             let mut a = a;
             head(ui, &mut a, tr("Sound"), None);
             let st = ui.st;
-            ui.out.body = Some((a, 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)));
+            ui.out.body = Some((a, 46.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)));
         }
         Quick::Power => power(ui, a),
     }
@@ -184,6 +184,9 @@ fn main(ui: &mut Ui, mut a: Rect) {
         Act::Mute,
         Some(Act::Open(What::Quick(Quick::Sound))),
     );
+    // The icon goes to the other output; the rest of the tile still mutes.
+    let icon = rect(row[0].x + 11.0, row[0].cy() - 18.0, 36.0, 36.0);
+    ui.spot(icon, tr("Switch the output"), 18.0, Act::SwapSound).tip = Some(tr("Switch the output").into());
     let plan = st.mode.map(mode_name).or(st.plans.iter().find(|p| p.active).map(|p| p.name.as_str())).unwrap_or("");
     let saver = st.battery.is_some_and(|b| b.saver) || st.mode == Some(Mode::Efficiency);
     wide(ui, row[1], if saver { g::LEAF } else { g::SPEED }, tr("Power"), plan, saver, Act::Open(What::Quick(Quick::Power)), Some(Act::Open(What::Quick(Quick::Power))));
@@ -422,10 +425,20 @@ pub fn body(ui: &mut Ui, q: Quick) {
             }
         }
         Quick::Sound => {
-            ui.text(tr("Play through"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+            ui.text(tr("Play through"), a.cut_top(24.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+            ui.text(tr("Mark the two you switch between"), a.cut_top(22.0).inset(4.0, 0.0), 11.5, 400, c.faint);
             for d in &st.sound.devices {
-                let r = a.cut_top(44.0).inset(0.0, 2.0);
+                let mut r = a.cut_top(44.0).inset(0.0, 2.0);
+                let b = r.cut_right(40.0);
+                r.cut_right(6.0);
                 choice(ui, r, &d.name, d.id == st.sound.device, Act::Output(d.id.clone()));
+                let on = st.cfg.bar.sound_pair.iter().any(|p| p.id == d.id);
+                ui.p.fill(b, 12.0, if on { c.accent } else { c.card });
+                ui.p.icon(g::SWAP, b, 14.0, if on { c.on_accent } else { c.dim });
+                let label = tr("Switch to it with a click");
+                let s = ui.spot(b, &format!("{}: {label}", d.name), 12.0, Act::PairSound(smooth_core::sound::Output { id: d.id.clone(), name: d.name.clone() }));
+                s.role = Role::Toggle(on);
+                s.tip = Some(label.into());
             }
             a.cut_top(12.0);
             ui.text(tr("Apps"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);

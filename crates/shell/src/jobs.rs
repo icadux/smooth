@@ -56,6 +56,9 @@ pub enum Msg {
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
+    /// How much each cache holds, and who needs theirs right now.
+    Cache(os::cache::Sizes, Option<&'static str>),
+    Cleaned(u64),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
@@ -120,6 +123,42 @@ impl Loader {
     }
     pub fn load(&self, key: String, window: Option<isize>) {
         let _ = self.0.send((key, window));
+    }
+}
+
+pub fn measure_cache(link: &Link) {
+    let link = link.clone();
+    thread("cache", move || link.send(Msg::Cache(os::cache::measure(), os::cache::busy())));
+}
+pub fn clean_cache(link: &Link, chosen: [bool; smooth_core::cleanup::KINDS]) {
+    let link = link.clone();
+    thread("clean", move || {
+        let pictures = smooth_core::cleanup::Kind::ALL.iter().position(|k| *k == smooth_core::cleanup::Kind::Thumbnails).unwrap_or(0);
+        let (mut rest, mut only) = (chosen, [false; smooth_core::cleanup::KINDS]);
+        rest[pictures] = false;
+        only[pictures] = chosen[pictures];
+        let mut freed = os::cache::clean(rest);
+        if chosen[pictures] {
+            // Explorer holds on to them for as long as it runs.
+            restart_explorer(|| freed += os::cache::clean(only));
+        }
+        link.send(Msg::Cleaned(freed));
+    });
+}
+/// End Explorer and make sure it comes back. `between`: what has to happen while it is gone.
+pub fn restart_explorer(between: impl FnOnce()) {
+    let bars = os::taskbar::explorer_bars;
+    let mut pids: Vec<u32> = bars().into_iter().map(os::wins::pid).collect();
+    pids.dedup();
+    for p in pids {
+        os::wins::end(p);
+    }
+    std::thread::sleep(Duration::from_millis(250));
+    between();
+    // Windows usually starts it again by itself.
+    std::thread::sleep(Duration::from_secs(3));
+    if bars().is_empty() {
+        os::util::run("explorer.exe", "", false);
     }
 }
 

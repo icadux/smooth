@@ -45,6 +45,30 @@ pub enum What {
     Tip(String),
     Settings(Page),
     Welcome(u8),
+    /// Emptying caches.
+    Cache,
+}
+
+/// What is known about the caches.
+#[derive(Clone, Debug, Default)]
+pub struct Cache {
+    pub sizes: Option<os::cache::Sizes>,
+    pub measured: Option<Instant>,
+    pub measuring: bool,
+    pub picked: [bool; smooth_core::cleanup::KINDS],
+    /// The program that needs its temporary files at the moment.
+    pub busy: Option<&'static str>,
+    pub cleaning: bool,
+    pub freed: Option<u64>,
+}
+
+/// A word in the pill for a moment, with a level if it is about one.
+#[derive(Clone, Debug)]
+pub struct Brief {
+    pub glyph: char,
+    pub text: String,
+    pub level: Option<f32>,
+    pub until: Instant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,6 +200,9 @@ pub enum Act {
     Media(os::media::Cmd),
     Timer(i64),
     Focus,
+    /// Choose how long, or stop choosing.
+    TimerPick(bool),
+    TimerStep(i64),
     TimerPause,
     TimerStop,
     Tab(Tab),
@@ -210,6 +237,10 @@ pub enum Act {
     Connect(String, bool),
     Disconnect,
     Output(String),
+    /// To the other of the two chosen outputs.
+    SwapSound,
+    /// Make an output one of the two, or not.
+    PairSound(smooth_core::sound::Output),
     Mixer,
     Mute,
     MuteApp(String, bool),
@@ -232,6 +263,8 @@ pub enum Act {
     ColorPicker,
     Quit,
     RestartExplorer,
+    CachePick(usize),
+    CacheClean,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -335,6 +368,7 @@ pub enum Pill {
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
     Volume,
+    Brief,
     Toast,
     Shot,
     Code,
@@ -396,6 +430,7 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    pub brief: Option<Brief>,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -413,6 +448,9 @@ pub struct State {
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
+    /// The length of the timer is being chosen.
+    pub timer_pick: bool,
+    pub cache: Cache,
 
     // The interface itself.
     pub tab: Tab,
@@ -482,6 +520,7 @@ impl State {
             code: None,
             shot: None,
             volume_until: None,
+            brief: None,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -498,6 +537,8 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
+            timer_pick: false,
+            cache: Default::default(),
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
@@ -595,7 +636,9 @@ impl State {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
-        if self.volume_until.is_some_and(|t| t > now) {
+        if self.brief.as_ref().is_some_and(|b| b.until > now) {
+            Pill::Brief
+        } else if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.

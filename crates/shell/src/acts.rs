@@ -150,6 +150,12 @@ impl App {
                 let _ = self.to.media.send(c);
             }
             Act::Timer(s) => self.timer(s, false),
+            Act::TimerPick(on) => {
+                self.set_field(None);
+                self.st.timer_pick = on;
+                self.dirty |= topic::TIMER;
+            }
+            Act::TimerStep(n) => self.timer_step(n),
             Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
             Act::TimerPause => {
                 if let Some(t) = &mut self.st.timer {
@@ -303,6 +309,8 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
                 self.dirty |= topic::SOUND;
             }
+            Act::SwapSound => self.swap_sound(at),
+            Act::PairSound(o) => self.set(|c| smooth_core::sound::toggle(&mut c.bar.sound_pair, o)),
             Act::Mixer => {
                 self.st.mixer ^= true;
                 let _ = self.to.audio.send(audio::Cmd::Watch(self.st.mixer));
@@ -312,6 +320,9 @@ impl App {
                 self.st.sound.muted ^= true;
                 let _ = self.to.audio.send(audio::Cmd::ToggleMute);
                 self.dirty |= topic::SOUND;
+                if matches!(at.slot, Slot::Bar(_)) {
+                    self.volume_shown();
+                }
             }
             Act::MuteApp(exe, on) => {
                 for s in self.st.sound.sessions.iter_mut().filter(|s| s.exe == exe) {
@@ -411,18 +422,50 @@ impl App {
                 crate::pick::colour(&self.link);
             }
             Act::Quit => self.quit(),
-            Act::RestartExplorer => util::thread("explorer", || {
-                let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
-                pids.dedup();
-                for p in pids {
-                    wins::end(p);
+            Act::RestartExplorer => util::thread("explorer", || jobs::restart_explorer(|| ())),
+            Act::CachePick(i) => {
+                if let Some(p) = self.st.cache.picked.get_mut(i) {
+                    *p ^= true;
                 }
-                // Windows usually starts it again by itself.
-                std::thread::sleep(Duration::from_secs(3));
-                if taskbar::explorer_bars().is_empty() {
-                    util::run("explorer.exe", "", false);
-                }
-            }),
+                self.st.cache.freed = None;
+                self.dirty |= topic::VIEW;
+            }
+            Act::CacheClean => {
+                self.st.cache.cleaning = true;
+                self.dirty |= topic::VIEW;
+                jobs::clean_cache(&self.link, crate::views::cache::chosen(&self.st));
+            }
+        }
+    }
+
+    pub fn timer_step(&mut self, steps: i64) {
+        self.set(|c| c.home.step_timer(steps));
+    }
+    /// Say something in the pill for a moment.
+    pub fn brief(&mut self, glyph: char, text: String, level: Option<f32>) {
+        crate::uia::announce(self, &text);
+        self.st.brief = Some(Brief { glyph, text, level, until: Instant::now() + Duration::from_millis(1700) });
+        self.dirty |= topic::PILL;
+    }
+    fn swap_sound(&mut self, at: At) {
+        use crate::ui::g;
+        use smooth_core::sound::{next, Next};
+        let present: Vec<&str> = self.st.sound.devices.iter().map(|d| d.id.as_str()).collect();
+        match next(&self.st.cfg.bar.sound_pair, &self.st.sound.device, &present) {
+            Next::Choose => self.open(What::Quick(Quick::Sound), Some(at.monitor), None),
+            Next::Missing(name) => self.brief(g::MUTE, tr("{} not found").replace("{}", &name), None),
+            Next::To(id) => {
+                let head = self.st.sound.devices.iter().any(|d| d.id == id && d.headphones);
+                self.act(Act::Output(id), at);
+                self.brief(if head { g::HEADPHONES } else { g::SPEAKER }, if head { tr("Sound on the headset") } else { tr("Sound on the loudspeakers") }.into(), None);
+            }
+        }
+    }
+    /// Find out how much there is to clean, away from the interface.
+    pub fn measure_cache(&mut self) {
+        if !self.st.cache.measuring {
+            self.st.cache.measuring = true;
+            jobs::measure_cache(&self.link);
         }
     }
 
@@ -476,6 +519,7 @@ impl App {
         });
     }
     fn timer(&mut self, secs: i64, focus: bool) {
+        self.st.timer_pick = false;
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;

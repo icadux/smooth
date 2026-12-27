@@ -100,6 +100,8 @@ pub enum Island {
     Disk,
     Network,
     Ai,
+    /// Goes back and forth between two outputs.
+    Sound,
     Github,
     ScreenTime,
     Wallpaper,
@@ -117,6 +119,7 @@ impl Island {
         Island::Disk,
         Island::Network,
         Island::Ai,
+        Island::Sound,
         Island::Github,
         Island::ScreenTime,
         Island::Wallpaper,
@@ -199,6 +202,10 @@ pub struct Bar {
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
+    /// The two outputs a click on the sound island switches between.
+    pub sound_pair: Vec<crate::sound::Output>,
+    /// The name of the output next to its icon.
+    pub sound_name: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -237,6 +244,15 @@ pub struct Home {
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
+    /// The length chosen for the timer last.
+    pub timer_minutes: i64,
+}
+impl Home {
+    pub const TIMER_STEP: i64 = 5;
+    /// Longer or shorter by whole steps, within reason.
+    pub fn step_timer(&mut self, steps: i64) {
+        self.timer_minutes = (self.timer_minutes + steps * Self::TIMER_STEP).clamp(Self::TIMER_STEP, 240);
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -340,7 +356,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Sound, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -351,6 +367,8 @@ impl Default for Bar {
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
+            sound_pair: vec![],
+            sound_name: true,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
@@ -361,7 +379,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, timer_minutes: 40 }
     }
 }
 impl Default for WeatherCfg {
@@ -462,6 +480,8 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.home.step_timer(0);
+        self.bar.sound_pair.truncate(2);
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -551,6 +571,17 @@ mod tests {
         let copy = p.with_extension("broken.toml");
         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[look\ntint = 0.5");
         let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
+    }
+    #[test]
+    fn the_timer_goes_in_steps_and_is_remembered() {
+        let mut c = Config::default();
+        assert_eq!(c.home.timer_minutes, 40);
+        c.home.step_timer(-2);
+        assert_eq!(c.home.timer_minutes, 30);
+        c.home.step_timer(-100);
+        assert_eq!(c.home.timer_minutes, 5);
+        c.home.step_timer(1000);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()).home.timer_minutes, 240);
     }
     #[test]
     fn values_are_clamped() {

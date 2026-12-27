@@ -240,9 +240,26 @@ fn timer(ui: &mut Ui, r: Rect) {
         ui.text(if t.focus { tr("Focus: alerts are quiet") } else { tr("Timer") }, a, 12.5, 400, c.dim);
         return;
     }
-    let focus = a.cut_right(118.0);
-    let m = st.cfg.home.focus_minutes;
-    ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Primary, Act::Focus);
+    if st.timer_pick {
+        ui.icon_button(a.cut_right(34.0), g::CLOSE, tr("Cancel"), Act::TimerPick(false));
+        a.cut_right(6.0);
+        let m = st.cfg.home.timer_minutes;
+        ui.button(a.cut_right(112.0), Some(g::PLAY), tr("Begin"), Kind::Primary, Act::Timer(m * 60));
+        ui.p.icon(g::TIMER, a.cut_left(20.0), 15.0, c.dim);
+        a.cut_left(8.0);
+        // The wheel works on all of it.
+        ui.spot(a, tr("How long"), 10.0, Act::TimerStep(0)).glow = None;
+        let q = a.center(178.0, 34.0);
+        let (less, more) = (rect(q.x, q.y, 34.0, 34.0), rect(q.right() - 34.0, q.y, 34.0, 34.0));
+        for (r, sign, label, steps) in [(less, "−", tr("Shorter"), -1), (more, "+", tr("Longer"), 1)] {
+            ui.p.fill(r, 12.0, c.track);
+            ui.center(sign, r, 18.0, 600, c.text);
+            ui.spot(r, label, 12.0, Act::TimerStep(steps));
+        }
+        ui.center(&format!("{m} {}", tr("min")), q.inset(38.0, 0.0), 18.0, 600, c.text);
+        return;
+    }
+    ui.button(a.cut_right(118.0), Some(g::TIMER), tr("Choose"), Kind::Primary, Act::TimerPick(true));
     a.cut_right(8.0);
     for n in [15, 5] {
         ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} {}", tr("min")), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} {}", tr("Timer"), tr("min"));

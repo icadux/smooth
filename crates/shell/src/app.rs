@@ -240,12 +240,33 @@ pub fn file(name: &str) -> PathBuf {
     util::data_dir().join(name)
 }
 
+/// The first start takes over the settings and lists of the program this one was made from, as copies. What was
+/// copied stays there: its pictures belong to the other one.
+fn adopt() {
+    let to = util::data_dir();
+    let from = to.with_file_name(smooth_core::ORIGIN);
+    if to.exists() || std::env::var_os("SMOOTH_HOME").is_some() || !from.join("config.toml").is_file() || std::fs::create_dir_all(&to).is_err() {
+        return;
+    }
+    for f in ["config.toml", "todos.json", "events.json", "screen.json"] {
+        let _ = std::fs::copy(from.join(f), to.join(f));
+    }
+    let path = file("config.toml");
+    let mut cfg = Config::load(&path);
+    if !cfg.bar.order.contains(&Island::Sound) {
+        let at = cfg.bar.order.iter().position(|i| *i == Island::Ai).unwrap_or(cfg.bar.order.len());
+        cfg.bar.order.insert(at, Island::Sound);
+        let _ = cfg.save(&path);
+    }
+}
+
 fn power_source_changed(before: Option<power::Battery>, after: Option<power::Battery>) -> bool {
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
 }
 
 impl App {
     pub fn new(run: Run) -> Result<App> {
+        adopt();
         let _ = std::fs::create_dir_all(util::data_dir());
         let cfg = Config::load(&file("config.toml"));
         let look = util::system_look();
@@ -521,7 +542,7 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until), self.st.brief.as_ref().map(|b| b.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -1122,6 +1143,16 @@ impl App {
                 }
                 self.limits();
             }
+            Msg::Cache(sizes, busy) => {
+                let k = &mut st.cache;
+                (k.sizes, k.busy, k.measured, k.measuring) = (Some(sizes), busy, Some(Instant::now()), false);
+                self.dirty |= topic::VIEW;
+            }
+            Msg::Cleaned(n) => {
+                (st.cache.cleaning, st.cache.freed) = (false, Some(n));
+                self.dirty |= topic::VIEW;
+                self.measure_cache();
+            }
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
                 if st.update.busy() {
@@ -1705,7 +1736,13 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
+            What::Cache => {
+                self.st.cache.picked = smooth_core::cleanup::Kind::ALL.map(|k| k.usual());
+                self.st.cache.freed = None;
+                self.measure_cache();
+            }
             What::Home => {
+                self.st.timer_pick = false;
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
             }
@@ -1796,6 +1833,10 @@ impl App {
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.focus = None;
+        // Its line about the caches says how much there is; an old answer is good for a while.
+        if what == What::Menu(Menu::Bar) && self.st.cache.measured.is_none_or(|t| t.elapsed() > Duration::from_secs(600)) {
+            self.measure_cache();
+        }
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {

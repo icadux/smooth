@@ -72,13 +72,14 @@ pub fn draw(ui: &mut Ui, i: Island) {
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
-        s.alt = Act::Open(What::Menu(Menu::Bar));
+        s.alt = Act::Open(if i == Island::Sound { What::Quick(Quick::Sound) } else { What::Menu(Menu::Bar) });
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
+            Island::Sound => Some(s.detail.clone()),
             _ => None,
         };
     }
@@ -102,6 +103,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Sound => output(st).map_or(tr("No output").into(), |d| format!("{}, {}", d.name, if st.sound.muted { tr("Muted").to_string() } else { percent(st.sound.volume) })),
         _ => String::new(),
     }
 }
@@ -136,6 +138,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
+        Island::Sound => Some((tr("Switch the output").into(), Act::SwapSound)),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
@@ -226,6 +229,17 @@ pub fn volume_glyph(st: &State) -> char {
         _ => g::VOLUME[3],
     }
 }
+/// Where the sound comes out.
+pub fn output(st: &State) -> Option<&smooth_platform::audio::Device> {
+    st.sound.devices.iter().find(|d| d.id == st.sound.device)
+}
+pub fn output_name(headphones: bool) -> &'static str {
+    if headphones {
+        tr("Headset")
+    } else {
+        tr("Loudspeakers")
+    }
+}
 pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     let i = (b.percent as usize + 5) / 10;
     if b.plugged {
@@ -301,8 +315,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.gap(7.0);
                 }
                 f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
-                f.gap(8.0);
-                f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+                // Its own island says it better.
+                if !st.cfg.bar.order.contains(&Island::Sound) {
+                    f.gap(8.0);
+                    f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+                }
                 if let Some(b) = &st.battery {
                     f.gap(8.0);
                     f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
@@ -404,6 +421,23 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.icon(g::BOLT, 14.0, c.dim);
                 f.gap(7.0);
                 f.text(tr("AI limits"), 12.5, 400, c.dim);
+            }
+        }
+        Island::Sound => {
+            let head = output(st).is_some_and(|d| d.headphones);
+            let glyph = match output(st) {
+                Some(_) if st.sound.muted => g::MUTE,
+                Some(_) if head => g::HEADPHONES,
+                Some(_) => g::SPEAKER,
+                None => g::MUTE,
+            };
+            f.icon(glyph, 16.0, if st.sound.muted { c.dim } else { c.accent });
+            if st.cfg.bar.sound_name {
+                f.gap(8.0);
+                // As wide as the longer of the two, so the bar stays put.
+                let (a, b) = (output_name(true), output_name(false));
+                let wide = if f.sh.measure(a, 13.0, 600, None).0 > f.sh.measure(b, 13.0, 600, None).0 { a } else { b };
+                f.sized(output_name(head), wide, 13.0, 600, if st.sound.muted { c.dim } else { c.text });
             }
         }
         Island::Github => {
@@ -702,6 +736,25 @@ fn pill(f: &mut Flow, st: &State) {
             f.text(&spaced(&k.digits), 16.0, 600, c.text);
             f.gap(10.0);
             f.icon(if k.copied { g::CHECK } else { g::COPY }, 14.0, if k.copied { c.good } else { c.dim });
+            f.gap(18.0);
+        }
+        Pill::Brief => {
+            let Some(b) = &st.brief else { return };
+            f.gap(18.0);
+            f.icon(b.glyph, 16.0, c.accent);
+            f.gap(11.0);
+            let w = f.sh.measure(&b.text, 13.0, 600, None).0.min(280.0).ceil() + 2.0;
+            f.add(w, |ui, r| ui.text(&b.text, r, 13.0, 600, c.text));
+            if let Some(v) = b.level {
+                f.gap(12.0);
+                f.add(90.0, |ui, r| {
+                    let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
+                    ui.p.fill(b, 3.0, c.track);
+                    ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);
+                });
+                f.gap(10.0);
+                f.sized(&percent(v), "100%", 13.0, 600, c.text);
+            }
             f.gap(18.0);
         }
         Pill::Volume => {

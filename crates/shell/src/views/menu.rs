@@ -97,6 +97,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
+                i(g::BROOM, &clean_label(st), Act::Open(What::Cache)),
                 None,
                 i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
@@ -189,5 +190,14 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         }
         q.cut_left(12.0);
         ui.text(&i.label, q, 13.0, 400, col);
+    }
+}
+
+/// With what there is to gain, once that is known.
+fn clean_label(st: &State) -> String {
+    let usual = |v: smooth_platform::cache::Sizes| smooth_core::cleanup::Kind::ALL.iter().zip(v).filter(|(k, _)| k.usual()).map(|(_, n)| n).sum::<u64>();
+    match st.cache.sizes.map(usual) {
+        Some(n) if n > 0 => format!("{}  ·  {}", tr("Clean up"), bytes(n)),
+        _ => tr("Clean up").into(),
     }
 }
