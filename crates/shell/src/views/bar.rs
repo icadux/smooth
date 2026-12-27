@@ -100,7 +100,9 @@ fn detail(st: &State, i: Island) -> String {
         Island::Ai => {
             let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
-            what + &all.join(", ")
+            // How old the numbers are.
+            let seen = on_bar(st).map(|(p, _)| p.seen).max().map(|t| format!(" · {}", tr("{} ago").replace("{}", &span((utc(st) - t).max(0))))).unwrap_or_default();
+            what + &all.join(", ") + &seen
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Sound => output(st).map_or(tr("No output").into(), |d| format!("{}, {}", d.name, if st.sound.muted { tr("Muted").to_string() } else { percent(st.sound.volume) })),

@@ -96,6 +96,8 @@ pub fn seats(cfg: &Ai, plans: &[Plan]) -> Vec<Seat> {
             if first {
                 makers.push(&p.maker);
             }
+            // The session and the week belong together.
+            let first = first || p.id == WEEK;
             cfg.accounts.get(&p.id).copied().unwrap_or(if first && makers.len() <= 3 { Seat::Bar } else { Seat::Panel })
         })
         .collect()
@@ -162,6 +164,52 @@ pub fn claude(json: &str, seen: i64) -> Option<Plan> {
     };
     let windows: Vec<_> = [win("five_hour", 5 * 3600), win("seven_day", 7 * DAY)].into_iter().flatten().collect();
     (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
+}
+
+/// What Claude Code answers to `/usage`, one JSON object a line. The shape of the report may still change, so whatever is not understood is
+/// left out.
+pub fn report(jsonl: &str, seen: i64) -> Option<Plan> {
+    let limits = jsonl.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find_map(|v| v.pointer("/usage_report/rate_limits/limits")?.as_array().cloned())?;
+    let windows: Vec<_> = limits
+        .iter()
+        .filter_map(|l| {
+            let text = |k: &str| l.get(k).and_then(Value::as_str).unwrap_or_default().to_lowercase();
+            let what = format!("{} {}", text("group"), text("kind"));
+            let length = if ["session", "hour"].iter().any(|k| what.contains(k)) {
+                5 * 3600
+            } else if ["week", "day"].iter().any(|k| what.contains(k)) {
+                7 * DAY
+            } else {
+                return None;
+            };
+            let label = ["model", "surface"].iter().find_map(|k| l.get("scope")?.get(k)?.get("display_name")?.as_str()).unwrap_or_default().to_string();
+            Some(Window { label, used: num(l, &["percent"])?.clamp(0.0, 100.0) as f32, resets_at: l.get("resets_at").and_then(moment).unwrap_or(0), length })
+        })
+        .collect();
+    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
+}
+/// Claude Code says that nobody has signed in.
+pub fn signed_out(jsonl: &str) -> bool {
+    jsonl
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .any(|v| v.get("api_error").and_then(Value::as_str) == Some("no_credential") || v.get("error").and_then(Value::as_str) == Some("authentication_failed"))
+}
+pub const SESSION: &str = "claude-session";
+pub const WEEK: &str = "claude-week";
+/// The session and the week of Claude as two accounts, so that both can be on the bar.
+pub fn split(plans: Vec<Plan>) -> Vec<Plan> {
+    plans
+        .into_iter()
+        .flat_map(|p| {
+            let (short, long): (Vec<_>, Vec<_>) = p.windows.iter().cloned().partition(|w| w.length > 0 && w.length < DAY);
+            if p.id != "claude" || short.is_empty() || long.is_empty() {
+                return vec![p];
+            }
+            let part = |id: &str, name: &str, windows| Plan { id: id.into(), name: name.into(), windows, ..p.clone() };
+            vec![part(SESSION, crate::i18n::tr("Session"), short), part(WEEK, crate::i18n::tr("Week"), long)]
+        })
+        .collect()
 }
 
 /// Session files arrive in descending modification order. A later write can be
@@ -303,6 +351,23 @@ mod tests {
     use super::*;
     fn win(used: f32, resets_at: i64, length: i64) -> Window {
         Window { label: String::new(), used, resets_at, length }
+    }
+    #[test]
+    fn claude_code_reports_its_limits() {
+        let text = concat!(
+            "{\"type\":\"system\"}\nnonsense\n",
+            r#"{"type":"assistant","usage_report":{"session":{},"rate_limits":{"limits":[{"kind":"session","group":"session","percent":42,"resets_at":"2026-12-26T17:50:51.000Z"},{"kind":"weekly_all","group":"weekly","percent":18.5,"resets_at":null},{"kind":"weekly_scoped","group":"weekly","percent":7,"resets_at":null,"scope":{"model":{"display_name":"Opus"}}},{"kind":"new thing","percent":1}]}}}"#
+        );
+        let p = report(text, 5).unwrap();
+        let w: Vec<_> = p.windows.iter().map(|w| (w.label.as_str(), w.used, w.length)).collect();
+        assert_eq!(w, [("", 42.0, 18000), ("", 18.5, 7 * DAY), ("Opus", 7.0, 7 * DAY)]);
+        assert!(p.windows[0].resets_at > 1_700_000_000 && p.seen == 5);
+        let two = split(vec![p]);
+        assert_eq!(two.iter().map(|p| (p.id.as_str(), p.windows.len())).collect::<Vec<_>>(), [(SESSION, 1), (WEEK, 2)]);
+        assert_eq!(two[1].main(Number::Session, 0).unwrap().used, 18.5);
+        assert_eq!(seats(&Ai::default(), &two), [Seat::Bar, Seat::Bar]);
+        assert!(report("", 0).is_none() && report(r#"{"usage_report":{"rate_limits":null}}"#, 0).is_none());
+        assert!(signed_out(r#"{"type":"result","api_error":"no_credential"}"#) && !signed_out(text));
     }
     #[test]
     fn reads_claude() {

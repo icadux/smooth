@@ -254,11 +254,15 @@ fn adopt() {
     }
     let path = file("config.toml");
     let mut cfg = Config::load(&path);
+    // Session and week, counting up, instead of one number for each service.
+    cfg.ai.count = smooth_core::config::Count::Used;
+    cfg.ai.detail = smooth_core::config::Detail::Names;
+    cfg.ai.accounts.entry("codex".into()).or_insert(smooth_core::config::Seat::Panel);
     if !cfg.bar.order.contains(&Island::Sound) {
         let at = cfg.bar.order.iter().position(|i| *i == Island::Ai).unwrap_or(cfg.bar.order.len());
         cfg.bar.order.insert(at, Island::Sound);
-        let _ = cfg.save(&path);
     }
+    let _ = cfg.save(&path);
 }
 
 fn power_source_changed(before: Option<power::Battery>, after: Option<power::Battery>) -> bool {
@@ -697,7 +701,7 @@ impl App {
             }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
+                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 30_000 } else { 600_000 });
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));

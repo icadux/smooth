@@ -409,6 +409,11 @@ impl App {
                 self.st.claude_ready = crate::install::claude_ready();
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
+            Act::ClaudeSignIn => {
+                if !crate::claude::sign_in() {
+                    self.act(Act::Url("https://code.claude.com/docs/en/setup".into()), at);
+                }
+            }
             Act::LookForUpdate => self.look_for_update(),
             Act::Update => {
                 if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {

@@ -393,6 +393,21 @@ fn rows(l: &mut List, p: Page) {
             let mut ways = vec![(tr("Off"), Claude::Off), (tr("App"), Claude::App), ("Claude Code", Claude::Code)];
             ways.retain(|w| w.1 != Claude::App || st.found.claude);
             l.choose("Claude", sub, &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
+            if cfg.ai.claude {
+                use crate::claude::Ready;
+                let sub = match st.found.asked {
+                    Ready::Yes => tr("Connected: asks again after every use, at most every two minutes"),
+                    Ready::Missing => tr("Claude Code is not on this PC"),
+                    Ready::SignedOut => tr("Claude Code is not signed in"),
+                    Ready::Unknown => tr("Newest numbers, straight from Claude Code"),
+                };
+                l.toggle(tr("Ask Claude Code"), sub, cfg.ai.ask, |c| c.ai.ask ^= true);
+                if cfg.ai.ask && matches!(st.found.asked, Ready::SignedOut | Ready::Missing) {
+                    let (title, act) = if st.found.asked == Ready::Missing { (tr("Get Claude Code"), tr("Open")) } else { (tr("Sign in to Claude Code"), tr("Sign in")) };
+                    l.button(title, tr("With your plan; Smooth sees no password"), act, Act::ClaudeSignIn);
+                }
+                l.toggle(tr("Session and week side by side"), "", cfg.ai.split, |c| c.ai.split ^= true);
+            }
             l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
             for (i, s) in cfg.ai.sources.iter().enumerate() {
                 let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };

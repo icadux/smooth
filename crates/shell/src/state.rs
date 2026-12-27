@@ -263,6 +263,8 @@ pub enum Act {
     Claude(Claude),
     /// Ask for a new version now.
     LookForUpdate,
+    /// Open the window in which Claude Code signs in.
+    ClaudeSignIn,
     Update,
     ColorPicker,
     Quit,
