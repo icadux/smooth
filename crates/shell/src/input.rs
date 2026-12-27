@@ -567,6 +567,19 @@ impl App {
             }
             Slide::Music => self.set(|c| c.games.music_volume = (v * 20.0).round() / 20.0),
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Colour(which) => {
+                let mut h = self.st.own_hsl();
+                match which {
+                    // The two ends are the same red.
+                    0 => h.0 = v * 359.9,
+                    1 => h.1 = v,
+                    _ => h.2 = v,
+                }
+                if self.st.field == Some(Field::Colour) {
+                    self.set_field(None);
+                }
+                self.own_colour(smooth_core::color::Color::from_hsl(h.0, h.1, h.2), h);
+            }
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
@@ -838,6 +851,11 @@ impl App {
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
+            Field::Colour => {
+                if let Some(c) = smooth_core::color::Color::typed(self.st.draft(Field::Colour)) {
+                    self.own_colour(c, c.hsl());
+                }
+            }
             Field::ChatFilter => {
                 self.st.talk.first = 0;
                 self.dirty |= topic::CHAT;

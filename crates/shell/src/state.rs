@@ -176,6 +176,8 @@ pub enum Field {
     Chat,
     ChatFilter,
     ChatName,
+    /// The accent, as a code.
+    Colour,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -187,6 +189,8 @@ pub enum Slide {
     /// How loud music is while somebody plays.
     Music,
     Tint,
+    /// The accent: 0 its hue, 1 how strong, 2 how light.
+    Colour(u8),
     IconSize,
 }
 
@@ -305,6 +309,10 @@ pub enum Act {
     RestartExplorer,
     CachePick(usize),
     Talk(Talk),
+    /// Choose any colour as the accent.
+    OwnColour,
+    /// One of the accents to choose from.
+    Preset(String),
     /// Go this many seconds on, or back.
     Skip(f64),
     GameMode(bool),
@@ -501,6 +509,8 @@ pub struct State {
     pub cache: Cache,
     pub game_mode: bool,
     pub talk: Talks,
+    /// The accent that is being chosen, and its hue, strength and lightness: a grey has no hue of its own to go back to.
+    pub own_colour: (String, (f32, f32, f32)),
 
     // The interface itself.
     pub tab: Tab,
@@ -591,6 +601,7 @@ impl State {
             cache: Default::default(),
             game_mode: false,
             talk: Default::default(),
+            own_colour: Default::default(),
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
@@ -649,6 +660,14 @@ impl State {
         let under = |a: &str| id.strip_prefix(a).is_some_and(|r| r.starts_with('.'));
         let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
+    }
+    /// Hue, strength and lightness of the accent that was chosen freely.
+    pub fn own_hsl(&self) -> (f32, f32, f32) {
+        let now = &self.cfg.look.accent;
+        if self.own_colour.0 == *now {
+            return self.own_colour.1;
+        }
+        smooth_core::color::Color::parse(now).unwrap_or(self.pal.accent).hsl()
     }
     /// What a player plays through. If its name says nothing, it is the only one that makes a sound.
     pub fn session_of(&self, app: &str) -> Option<&os::audio::Session> {

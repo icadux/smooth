@@ -446,6 +446,16 @@ impl App {
                 }
             }
             Act::Talk(t) => self.chat_act(t),
+            Act::Preset(hex) => {
+                self.st.own_colour = Default::default();
+                self.set(|c| c.look.accent = hex);
+                // Also when it is the same colour: the sliders go.
+                self.dirty |= topic::VIEW;
+            }
+            Act::OwnColour => {
+                let c = self.st.pal.accent;
+                self.own_colour(c, c.hsl());
+            }
             Act::GameMode(on) => self.game_mode(on, true),
             Act::GameSet(f) => {
                 self.set(|c| f(c));
@@ -677,8 +687,18 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::Colour => self.set_field(None),
         }
+    }
+    /// Make this the accent. `hsl`: the same colour, with a hue even if it is grey.
+    pub fn own_colour(&mut self, c: smooth_core::color::Color, hsl: (f32, f32, f32)) {
+        let hex = c.hex();
+        self.st.own_colour = (hex.clone(), hsl);
+        if self.st.field != Some(Field::Colour) {
+            self.st.drafts.insert(Field::Colour, smooth_core::edit::TextBox::new(&hex));
+        }
+        self.set(|c| c.look.accent = hex);
+        self.dirty |= topic::EDIT;
     }
     /// Fields that hold a setting take effect when they are left.
     pub fn commit_field(&mut self) {
@@ -688,6 +708,11 @@ impl App {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
             Field::ChatName => self.chat_named(),
+            // It took effect while it was typed; what is left of a half one goes.
+            Field::Colour => {
+                let now = self.st.cfg.look.accent.clone();
+                self.st.drafts.insert(f, smooth_core::edit::TextBox::new(&now));
+            }
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

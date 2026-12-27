@@ -88,6 +88,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "own-colour" => {
+            let c = Color::parse("#c45cff")?;
+            st.cfg.look.accent = c.hex();
+            st.pal = Palette::new(st.pal.dark, c, st.cfg.look.tint);
+            st.drafts.insert(Field::Colour, smooth_core::edit::TextBox::new(&c.hex()));
+            What::Settings(page("look")?)
+        }
         "bar-speakers" => {
             st.sound.device = "b".into();
             return Some(vec![]);

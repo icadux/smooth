@@ -70,6 +70,23 @@ impl Color {
         let h = s.trim().trim_start_matches('#');
         (h.len() == 6).then(|| u32::from_str_radix(h, 16).ok()).flatten().map(rgb)
     }
+    /// The ways people write one: `#fb923c`, `f93`, `251, 146, 60`, `rgb(251 146 60)`.
+    pub fn typed(s: &str) -> Option<Color> {
+        let s = s.trim().to_lowercase();
+        let hex = s.trim_start_matches('#');
+        if hex.len() == 3 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Color::parse(&hex.chars().flat_map(|c| [c, c]).collect::<String>());
+        }
+        if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Color::parse(hex);
+        }
+        let inside = s.trim_start_matches("rgb").trim().trim_start_matches('(').trim_end_matches(')');
+        let parts: Option<Vec<u8>> = inside.split([',', ';', ' ']).filter(|p| !p.is_empty()).map(|p| p.parse().ok()).collect();
+        match parts?[..] {
+            [r, g, b] => Some(rgb((r as u32) << 16 | (g as u32) << 8 | b as u32)),
+            _ => None,
+        }
+    }
 }
 
 /// The hue covering the most of an image, weighted towards colours that read as colours.
@@ -208,6 +225,15 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn colours_can_be_typed_in_many_ways() {
+        for s in ["#FF9933", "ff9933", " f93 ", "#f93", "255, 153, 51", "255 153 51", "rgb(255,153,51)", "RGB(255 153 51)"] {
+            assert_eq!(Color::typed(s).map(|c| c.hex()), Some("#ff9933".into()), "{s}");
+        }
+        for s in ["", "red", "#ff99", "256, 0, 0", "1, 2", "1,2,3,4", "-1,2,3", "ação"] {
+            assert_eq!(Color::typed(s), None, "{s}");
+        }
+    }
     #[test]
     fn hsl_round_trip() {
         for c in [0x336699, 0xffcc00, 0x10ff80, 0x7f7f7f, 0xd76689] {
