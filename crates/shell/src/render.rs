@@ -615,6 +615,13 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
                 p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
             }
         }
+        if let Some((r, c, _)) = out.threads {
+            use smooth_compose::threads::{color, height, COUNT};
+            for i in 0..COUNT {
+                let v: Vec<f32> = (0..=48).map(|n| height(i, n as f32 / 48.0, 0.0)).collect();
+                p.chart(r, &v, 1.1, color(i, c), false);
+            }
+        }
         if let Some((r, t, s)) = &out.marquee {
             p.text(t, *r, *s);
         }

@@ -773,3 +773,5 @@ Customize = Customize
 Ready to play? = Ready to play?
 1 game in the library = 1 game in the library
 {} games in the library = {} games in the library
+A wave that moves = A wave that moves
+Above the list, even when Windows has its animations off = Above the list, even when Windows has its animations off

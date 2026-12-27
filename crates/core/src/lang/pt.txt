@@ -776,3 +776,5 @@ Customize = Personalizar
 Ready to play? = Bora jogar?
 1 game in the library = 1 jogo na biblioteca
 {} games in the library = {} jogos na biblioteca
+A wave that moves = Onda em movimento
+Above the list, even when Windows has its animations off = Em cima da lista, mesmo com as animações do Windows desligadas

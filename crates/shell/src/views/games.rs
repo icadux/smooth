@@ -50,21 +50,9 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, glyph: char, label: &str, act: A
     ui.icon_button(h.cut_right(HEAD), glyph, label, act).tip = Some(label.into());
     ui.text(title, h.inset(4.0, 0.0), 15.0, 600, ui.c.text);
 }
-/// Threads of light that cross each other, thin at both ends.
-fn wave(ui: &Ui, r: Rect) {
-    const THREADS: usize = 9;
-    let (from, to) = if ui.c.dark { (rgb(0x3fe0d0), rgb(0xa06bff)) } else { (rgb(0x0f9d94), rgb(0x7a3ff0)) };
-    for i in 0..THREADS {
-        let k = i as f32 / (THREADS - 1) as f32;
-        let v: Vec<f32> = (0..=48)
-            .map(|n| {
-                let x = n as f32 / 48.0;
-                let swell = (x * std::f32::consts::PI).sin().max(0.0).powf(1.6);
-                0.5 + 0.48 * (k * 2.0 - 1.0) * swell * (x * std::f32::consts::TAU * 1.25 + k * 0.9 + 0.4).sin()
-            })
-            .collect();
-        ui.p.chart(r, &v, 1.1, from.mix(to, k).alpha(0.75), false);
-    }
+/// Does the light above the list move?
+pub fn flows(st: &State) -> bool {
+    st.cfg.bar.games_flow.unwrap_or(st.look.animations)
 }
 /// The games as a list, the one played last first.
 fn list(ui: &mut Ui) {
@@ -85,7 +73,7 @@ fn list(ui: &mut Ui) {
     let used = ui.p.measure(title, 20.0, 700).max(ui.p.measure(&sub, 12.0, 400)) + 18.0;
     let free = rect(top.x + used, top.y + 6.0, top.w - used - 14.0, 36.0);
     if free.w > 90.0 {
-        wave(ui, free);
+        ui.out.threads = Some((free, if ui.c.dark { (rgb(0x3fe0d0), rgb(0xa06bff)) } else { (rgb(0x0f9d94), rgb(0x7a3ff0)) }, flows(ui.st)));
     }
     if n == 0 {
         return ui.empty(a, g::GAME, tr("No games here"), tr("The button above adds one"));

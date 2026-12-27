@@ -242,6 +242,9 @@ pub struct Bar {
     pub games_row: bool,
     /// The shelf shows big covers instead of a list.
     pub games_big: bool,
+    /// Whether the light above the list moves; without an answer as Windows has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub games_flow: Option<bool>,
     /// Pictures the user chose for some of them.
     pub games_covers: BTreeMap<String, String>,
 }
@@ -447,6 +450,7 @@ impl Default for Bar {
             games_added: vec![],
             games_row: false,
             games_big: false,
+            games_flow: None,
             games_covers: BTreeMap::new(),
         }
     }

@@ -326,6 +326,10 @@ fn rows(l: &mut List, p: Page) {
                 );
                 if !cfg.bar.games_row {
                     l.pick(tr("The shelf of games"), "", picks!(cfg.bar.games_big, bar.games_big; tr("List") => false, tr("Big covers") => true));
+                    if !cfg.bar.games_big {
+                        let flow = super::games::flows(l.ui.st);
+                        l.switch(tr("A wave that moves"), tr("Above the list, even when Windows has its animations off"), flow, Act::Set(Rc::new(move |c| c.bar.games_flow = Some(!flow))));
+                    }
                 }
                 l.button(tr("Which games to show"), "", tr("Choose"), Act::Open(What::Quick(Quick::Games)));
             }

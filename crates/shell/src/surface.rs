@@ -6,6 +6,7 @@ use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
+use smooth_compose::threads::Threads;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::Edge;
@@ -249,6 +250,7 @@ pub struct Page {
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
+    threads: Option<(Rect, (Color, Color), bool, Threads)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
@@ -278,6 +280,7 @@ impl Page {
             caret: None,
             wave: None,
             marquee: None,
+            threads: None,
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
@@ -422,6 +425,24 @@ impl Page {
             None => {
                 if let Some(m) = self.marquee.take() {
                     self.drop_part(&m.2.visual);
+                }
+            }
+        }
+        match self.out.threads {
+            Some((r, c, flow)) => {
+                let r = px(r, k);
+                if self.threads.as_ref().is_none_or(|t| t.0 != r || t.1 != c || t.2 != flow) {
+                    if let Some(t) = self.threads.take() {
+                        self.drop_part(&t.3.visual);
+                    }
+                    let t = Threads::new(cx.gfx, r, 1.1 * k, c, flow)?;
+                    kids.InsertAtTop(&t.visual)?;
+                    self.threads = Some((r, c, flow, t));
+                }
+            }
+            None => {
+                if let Some(t) = self.threads.take() {
+                    self.drop_part(&t.3.visual);
                 }
             }
         }
