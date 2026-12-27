@@ -1171,6 +1171,10 @@ impl App {
                 self.measure_cache();
             }
             Msg::Said(id, s) => self.chat_said(id, s),
+            Msg::Conversations(v) => {
+                self.st.talk.code = v;
+                self.dirty |= topic::CHAT;
+            }
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
                 if st.update.busy() {
@@ -1760,6 +1764,8 @@ impl App {
             What::Chat => {
                 (self.st.talk.first, self.st.talk.rename, self.st.talk.follow) = (0, None, true);
                 self.st.drafts.remove(&Field::ChatFilter);
+                let link = self.link.clone();
+                util::thread("conversations", move || link.send(Msg::Conversations(crate::claude::conversations())));
                 self.reveal = true;
                 self.set_field(Some(Field::Chat));
             }

@@ -64,6 +64,10 @@ pub fn local_now() -> i64 {
     to_local(now())
 }
 
+/// Whether a program opens links that begin like this.
+pub fn handles(scheme: &str) -> bool {
+    unsafe { RegGetValueW(HKEY_CLASSES_ROOT, &HSTRING::from(scheme), w!("URL Protocol"), RRF_RT_REG_SZ, None, None, None) }.is_ok()
+}
 pub fn reg_u32(root: HKEY, path: &str, name: &str) -> Option<u32> {
     let (mut v, mut n) = (0u32, 4u32);
     unsafe { RegGetValueW(root, &HSTRING::from(path), &HSTRING::from(name), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as _), Some(&mut n)) }.is_ok().then_some(v)

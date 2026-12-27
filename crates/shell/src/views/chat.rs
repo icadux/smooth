@@ -1,7 +1,9 @@
 //! Talking with Claude: the conversations on the left, the open one on the right.
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::chat::{group, listed, plain, Chat, Message};
+use smooth_core::chat::{group, listed, listed_code, plain, Chat, Code, Message};
+use smooth_core::date::{Date, DAY};
+use smooth_core::i18n::day_month;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
@@ -75,13 +77,18 @@ fn list(ui: &mut Ui, mut a: Rect) {
     a.cut_top(8.0);
     ui.field(a.cut_top(34.0), Field::ChatFilter, tr("Search"), Some(g::SEARCH), 12.5);
     a.cut_top(8.0);
-    let found = listed(&st.talk.chats, st.draft(Field::ChatFilter));
-    if found.is_empty() {
-        let text = if st.talk.chats.is_empty() { tr("Your conversations appear here") } else { tr("Nothing found") };
+    // The others are with the account, where only the site can show them.
+    ui.button(a.cut_bottom(34.0), Some(g::GLOBE), tr("Open claude.ai"), Kind::Normal, Act::Url("https://claude.ai".into()));
+    a.cut_bottom(8.0);
+    let q = st.draft(Field::ChatFilter);
+    let (found, code) = (listed(&st.talk.chats, q), listed_code(&st.talk.code, q));
+    if found.is_empty() && code.is_empty() {
+        let text = if st.talk.chats.is_empty() && st.talk.code.is_empty() { tr("Your conversations appear here") } else { tr("Nothing found") };
         return ui.center(text, a.cut_top(60.0), 12.0, 400, c.faint);
     }
     let names = [tr("Today"), tr("Yesterday"), tr("Last 7 days"), tr("Earlier")];
     let mut last = None;
+    let gone = st.talk.first.saturating_sub(found.len());
     for chat in found.into_iter().skip(st.talk.first) {
         let g = group(chat.at, st.today());
         if last != Some(g) {
@@ -96,6 +103,28 @@ fn list(ui: &mut Ui, mut a: Rect) {
         }
         row(ui, chat, a.cut_top(ROW).inset(0.0, 1.0));
     }
+    if code.is_empty() || a.h < 26.0 + ROW {
+        return;
+    }
+    ui.text(tr("From Claude Code"), a.cut_top(26.0).inset(10.0, 0.0), 11.5, 600, c.dim);
+    for one in code.into_iter().skip(gone) {
+        if a.h < ROW {
+            break;
+        }
+        code_row(ui, one, a.cut_top(ROW).inset(0.0, 1.0));
+    }
+}
+/// One of Claude Code. It goes on over there, where it has its tools and files.
+fn code_row(ui: &mut Ui, one: &Code, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let when = if group(one.at, st.today()) == 0 { st.clock(one.at.rem_euclid(DAY) / 60) } else { day_month(Date::of(one.at)) };
+    let s = ui.spot(r, &format!("{}, {when}", one.title), 11.0, Act::GoOn(one.session.clone(), one.folder.clone()));
+    s.tip = Some(one.title.clone());
+    let mut q = r.inset(10.0, 0.0);
+    let w = ui.p.measure(&when, 11.0, 400).ceil() + 1.0;
+    ui.text(&when, q.cut_right(w), 11.0, 400, c.faint);
+    q.cut_right(8.0);
+    ui.text(&one.title, q, 12.5, 400, c.text);
 }
 fn row(ui: &mut Ui, chat: &Chat, r: Rect) {
     let (st, c) = (ui.st, ui.c);

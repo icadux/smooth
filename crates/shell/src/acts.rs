@@ -452,6 +452,13 @@ impl App {
                 // Also when it is the same colour: the sliders go.
                 self.dirty |= topic::VIEW;
             }
+            Act::GoOn(session, folder) => {
+                self.expect();
+                self.close(false);
+                util::thread("open", move || {
+                    crate::claude::go_on(&session, &folder);
+                });
+            }
             Act::OwnColour => {
                 let c = self.st.pal.accent;
                 self.own_colour(c, c.hsl());
