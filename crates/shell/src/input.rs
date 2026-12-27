@@ -480,7 +480,7 @@ impl App {
                             let app = self.st.track.as_ref().map(|t| t.app.clone()).unwrap_or_default();
                             let _ = self.to.audio.send(audio::Cmd::AppMute(app));
                         }
-                        Act::SwapSound if matches!(slot, Slot::Bar(_)) => self.act(Act::Mute, at),
+                        Act::SwapSound => self.act(Act::SwapSound, at),
                         _ => {}
                     },
                 }

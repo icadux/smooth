@@ -387,7 +387,7 @@ impl Default for Bar {
             labels: true,
             disk: DiskShows::Free,
             sound_pair: vec![],
-            sound_name: true,
+            sound_name: false,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
