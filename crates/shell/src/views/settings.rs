@@ -324,6 +324,9 @@ fn rows(l: &mut List, p: Page) {
                     tr("One button that opens the shelf, or each game like an app"),
                     picks!(cfg.bar.games_row, bar.games_row; tr("Folder") => false, tr("Side by side") => true),
                 );
+                if !cfg.bar.games_row {
+                    l.pick(tr("The shelf of games"), "", picks!(cfg.bar.games_big, bar.games_big; tr("List") => false, tr("Big covers") => true));
+                }
                 l.button(tr("Which games to show"), "", tr("Choose"), Act::Open(What::Quick(Quick::Games)));
             }
             l.section(tr("Apps"));

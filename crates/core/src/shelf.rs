@@ -45,6 +45,12 @@ impl Game {
         p
     }
 }
+/// The series a game belongs to and its own title, if the name tells both.
+pub fn series(name: &str) -> Option<(&str, &str)> {
+    let (a, b) = [": ", " – ", " — ", " - "].iter().filter_map(|s| name.split_once(s)).min_by_key(|p| p.0.len())?;
+    let (a, b) = (a.trim(), b.trim());
+    (!a.is_empty() && !b.is_empty()).then_some((a, b))
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Played {
     /// Seconds.
@@ -152,6 +158,13 @@ mod tests {
     use super::*;
     fn game(id: &str, name: &str) -> Game {
         Game { id: id.into(), name: name.into(), ..Default::default() }
+    }
+    #[test]
+    fn a_name_may_tell_the_series() {
+        assert_eq!(series("The Legend of Zelda: Breath of the Wild"), Some(("The Legend of Zelda", "Breath of the Wild")));
+        assert_eq!(series("Ratchet & Clank - Rift Apart: Demo"), Some(("Ratchet & Clank", "Rift Apart: Demo")));
+        assert_eq!(series("Spider-Man 2"), None);
+        assert_eq!(series("VA-11: "), None);
     }
     #[test]
     fn games_are_told_from_their_shops() {

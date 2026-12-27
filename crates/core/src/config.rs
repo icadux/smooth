@@ -240,6 +240,8 @@ pub struct Bar {
     pub games_added: Vec<crate::shelf::Added>,
     /// Side by side on the bar, like the apps, instead of behind one button.
     pub games_row: bool,
+    /// The shelf shows big covers instead of a list.
+    pub games_big: bool,
     /// Pictures the user chose for some of them.
     pub games_covers: BTreeMap<String, String>,
 }
@@ -444,6 +446,7 @@ impl Default for Bar {
             games_changed: vec![],
             games_added: vec![],
             games_row: false,
+            games_big: false,
             games_covers: BTreeMap::new(),
         }
     }

@@ -293,7 +293,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Cache
         }
         "quick" => What::Quick(Quick::Main),
-        "games" | "games-row" | "games-pick" | "games-none" | "games-quick" | "games-mode" => {
+        "games" | "games-big" | "games-full" | "games-row" | "games-pick" | "games-none" | "games-quick" | "games-mode" => {
             let game = |id: &str, name: &str| smooth_core::shelf::Game { id: id.into(), name: name.into(), icon: id.into(), ..Default::default() };
             if name != "games-none" {
                 st.games = os::games::find(&{
@@ -307,6 +307,23 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             for (g, secs) in st.games.clone().iter().zip([0, 4200, 0, 0, 900]) {
                 st.screen.add(st.today(), &g.id, secs);
             }
+            if name == "games-full" {
+                for n in [
+                    "Star Road: The Long Way Home",
+                    "Star Road: Tides",
+                    "Kart Club",
+                    "Paper Knight - Second Fold",
+                    "Azimuth",
+                    "Deep Garden",
+                    "Moon Post",
+                    "A Very Long Name That Does Not Fit In Here",
+                    "Tiny Rails",
+                    "Hollow Light",
+                ] {
+                    st.games.push(game(n, n));
+                }
+            }
+            st.cfg.bar.games_big = name == "games-big";
             st.cfg.bar.order.insert(0, Island::Games);
             st.game_mode = name == "games-mode";
             if name == "games-row" {
