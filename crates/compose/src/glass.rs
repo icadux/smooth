@@ -31,8 +31,7 @@ pub fn span(d: Duration) -> TimeSpan {
 pub const SHEEN: [(f32, f32); 3] = [(0.0, 1.0), (0.4, 0.3), (1.0, 0.0)];
 pub fn edge_width(f: Finish) -> f32 {
     match f {
-        Finish::Frosted => 1.0,
-        Finish::Liquid => 1.5,
+        Finish::Frosted | Finish::Liquid => 1.0,
         Finish::Prism => 1.7,
     }
 }
@@ -225,9 +224,9 @@ impl Glass {
         if let Some(s) = saturation {
             fx = Effect::saturation(fx, s).cast()?;
         }
-        // Only what is bright is dimmed much. White glass lifts what is dark instead.
+        // Only what is bright is dimmed; the rest comes through as it is. White glass lifts what is dark instead.
         if p.passes < 1.0 {
-            fx = if p.dark { Effect::curve(fx, p.passes, 0.75, 0.0) } else { Effect::curve(fx, p.passes, 1.0, 1.0 - p.passes) }.cast()?;
+            fx = if p.dark { Effect::curve(fx, p.passes, 0.55, 0.0) } else { Effect::curve(fx, p.passes, 1.0, 1.0 - p.passes) }.cast()?;
         }
         let brush = self.gfx.compositor.CreateEffectFactory(&fx.cast::<IGraphicsEffect>()?)?.CreateBrush()?;
         brush.SetSourceParameter(h!("behind"), behind)?;

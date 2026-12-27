@@ -243,10 +243,11 @@ impl Overlay {
         Ok(o)
     }
     fn shadow(st: &State) -> f32 {
-        if st.pal.dark {
-            1.0
-        } else {
-            0.55
+        // Around clear glass a strong shadow would look like an outline.
+        match (st.pal.finish, st.pal.dark) {
+            (smooth_core::color::Finish::Liquid, _) => 0.4,
+            (_, true) => 1.0,
+            (_, false) => 0.55,
         }
     }
     /// Pixels of the window as units of the interface.

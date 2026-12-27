@@ -11,8 +11,8 @@ those who use Smooth: what they will notice, in plain words.
   wave of light. It moves if the animations of Windows are on, or if you say so in the settings. The big covers are
   still there under Settings → Bar → The shelf of games.
 
-- Two more kinds of glass: liquid glass, nearly clear with a bright edge and light along its top, and prism, whose edge splits the light
-  into its colours. Whatever is behind is dimmed as far as text needs it. Settings → Look → Finish. After an idea of Balam Shell.
+- Two more kinds of glass: liquid glass, nearly clear without an outline, and prism, with a bright edge that splits the light into its
+  colours. Only what is very bright behind them is dimmed, for the text. Settings → Look → Finish. After an idea of Balam Shell.
 
 ## 0.8.0
 

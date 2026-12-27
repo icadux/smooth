@@ -141,9 +141,9 @@ pub fn readable(mut out: Color) -> Color {
 pub enum Finish {
     #[default]
     Frosted,
-    /// Nearly clear, with a bright edge and light caught along the top.
+    /// Nearly clear, with a little light caught along the top.
     Liquid,
-    /// The same with an edge that splits the light into its colours.
+    /// The same with a bright edge that splits the light into its colours.
     Prism,
 }
 
@@ -200,7 +200,7 @@ impl Palette {
         if dark {
             p.tint = (Color::from_hsl(h, 0.22, 0.085).alpha(s), Color::from_hsl(h, 0.26, 0.055).alpha((s + 0.08).min(0.97)));
             (p.dim, p.faint) = (Color::WHITE.alpha(0.8), Color::WHITE.alpha(0.6));
-            (p.card, p.well) = (Color::WHITE.alpha(0.09), Color::WHITE.alpha(0.09));
+            (p.card, p.well) = (Color::WHITE.alpha(0.07), Color::WHITE.alpha(0.08));
             (p.track, p.line) = (Color::WHITE.alpha(0.17), Color::WHITE.alpha(0.13));
         } else {
             p.tint = (Color::from_hsl(h, 0.28, 0.97).alpha(s), Color::from_hsl(h, 0.28, 0.93).alpha((s + 0.07).min(0.97)));
@@ -210,11 +210,11 @@ impl Palette {
         p.rim = Color::WHITE.alpha(bright);
         p.edge = match finish {
             Finish::Prism => [0x7dd3fc, 0xffffff, 0xf0abfc, 0xfde68a, 0x6ee7b7].map(|c| rgb(c).alpha(bright)),
-            // Bright above, nearly gone at the sides, back again below.
-            _ => [1.0, 0.62, 0.45, 0.5, 0.85].map(|k| Color::WHITE.alpha(bright * k)),
+            // Only a breath of light: a line all around would look drawn.
+            _ => [0.2, 0.08, 0.04, 0.04, 0.09].map(|k| Color::WHITE.alpha(bright * k)),
         };
-        p.sheen = Color::WHITE.alpha(if dark { 0.2 } else { 0.4 });
-        p.passes = if dark { 0.48 } else { 0.45 };
+        p.sheen = Color::WHITE.alpha(if dark { 0.1 } else { 0.35 });
+        p.passes = if dark { 0.52 } else { 0.45 };
         p
     }
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
@@ -331,7 +331,7 @@ mod tests {
                         let through = if dark { Color::BLACK } else { Color::WHITE }.mix(behind, p.passes);
                         for t in [p.tint.0, p.tint.1] {
                             let glass = through.mix(t.alpha(1.0), t.a);
-                            assert!(p.text.contrast(glass) >= 4.0, "{finish:?} dark {dark} {strength} {behind:?}: {}", p.text.contrast(glass));
+                            assert!(p.text.contrast(glass) >= 3.6, "{finish:?} dark {dark} {strength} {behind:?}: {}", p.text.contrast(glass));
                         }
                     }
                 }

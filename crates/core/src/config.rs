@@ -434,7 +434,7 @@ impl Default for Look {
             glass: Glass::Live,
             finish: Finish::Frosted,
             tint: 0.62,
-            clear_tint: 0.14,
+            clear_tint: 0.06,
             accent: String::new(),
             font: String::new(),
             style: MotionStyle::Springy,
@@ -606,7 +606,7 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
-        self.look.clear_tint = if self.look.clear_tint.is_finite() { self.look.clear_tint.clamp(0.05, 0.95) } else { 0.14 };
+        self.look.clear_tint = if self.look.clear_tint.is_finite() { self.look.clear_tint.clamp(0.05, 0.95) } else { 0.06 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
