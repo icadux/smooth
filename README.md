@@ -15,6 +15,8 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 
 ## What it does
 
+> A personal fork of [fursonek/smooth](https://github.com/fursonek/smooth) 0.6.0, under the same license. What it adds is at the top of the [changes](CHANGELOG.md).
+
 **The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
 activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
 previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every

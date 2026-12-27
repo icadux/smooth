@@ -3,6 +3,26 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Unreleased
+
+What this fork adds to 0.6.0.
+
+### New
+
+- Ask Claude from the home panel. The answer appears as it is written, and the conversations are listed on the left with search,
+  renaming and deleting. It uses Claude Code and your own plan, and cannot see your files or change anything on the PC.
+- The session and the week of Claude stand side by side in the bar and count up. Claude Code is asked for them after you used it.
+- Rest on the pill while something plays to see every player with its keys, ten seconds back or on, and its own volume. The wheel over
+  the pill or over an app that plays changes only that app, and a middle click on the pill mutes it.
+- An island that switches between two sound outputs with one click.
+- "Choose" in the timer card sets any length.
+- "Clean up" in the menu of the bar empties temporary files and caches, after showing how much each one holds.
+- Game mode in the quick settings, in place of the power tile. What it does is chosen in the settings.
+
+### Better
+
+- This version keeps its settings in a folder of its own, and takes over those of Smooth when it starts for the first time.
+
 ## 0.6.0
 
 ### New
