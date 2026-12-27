@@ -152,7 +152,8 @@ impl App {
     }
     /// The wheel over the list of conversations.
     pub fn chat_wheel(&mut self, steps: i32) {
-        let n = chat::listed(&self.st.talk.chats, self.st.draft(Field::ChatFilter)).len();
+        let q = self.st.draft(Field::ChatFilter);
+        let n = chat::listed(&self.st.talk.chats, q).len() + chat::listed_code(&self.st.talk.code, q).len();
         self.st.talk.first = (self.st.talk.first as i32 - steps).clamp(0, n.saturating_sub(1) as i32) as usize;
         self.dirty |= topic::CHAT;
     }

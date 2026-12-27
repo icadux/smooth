@@ -118,7 +118,7 @@ mod tests {
     #[test]
     fn a_program_waits_and_comes_back() {
         use std::os::windows::process::CommandExt;
-        // Said outright, or it would take over a low priority from whoever runs the tests, as on GitHub.
+        // Whoever runs the tests may itself be below the usual priority, and a program begins where its parent is.
         let mut p = std::process::Command::new("ping.exe").args(["-n", "20", "127.0.0.1"]).creation_flags(NORMAL_PRIORITY_CLASS.0).stdout(std::process::Stdio::null()).spawn().unwrap();
         let class = |pid| with(pid, |h, _| unsafe { GetPriorityClass(h) }).unwrap();
         let (pid, before) = (p.id(), class(p.id()));

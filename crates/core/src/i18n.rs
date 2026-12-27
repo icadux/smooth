@@ -336,6 +336,11 @@ pub fn month(m: u8) -> &'static str {
 pub fn month_year(d: crate::date::Date) -> String {
     current().head().month_year.replace("{month}", month(d.m)).replace("{year}", &d.y.to_string())
 }
+/// `27 Dec` / `27 dez`, with the month cut short.
+pub fn day_month(d: crate::date::Date) -> String {
+    let short: String = name(|c| &c.months, (d.m.max(1) as usize - 1) % 12).chars().take(3).collect();
+    format!("{} {short}", d.d)
+}
 /// Polish names of days are written small, but not at the beginning of a line.
 pub fn capital(s: &str) -> String {
     let mut c = s.chars();

@@ -658,3 +658,5 @@ Lightness = Lightness
 Code of the colour = Code of the colour
 Like #ff8800 or 255, 136, 0 = Like #ff8800 or 255, 136, 0
 Any colour = Any colour
+Open claude.ai = Open claude.ai
+From Claude Code = From Claude Code

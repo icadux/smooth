@@ -192,6 +192,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 chat(2, 1, "Which codec for Instagram", vec![]),
                 chat(1, 4, "Shopping list for the weekend", vec![]),
             ];
+            let code = |days: i64, title: &str| smooth_core::chat::Code { title: title.into(), at: st.now - days * 86400, ..Default::default() };
+            st.talk.code = vec![code(0, "Any colour for the accent of the bar"), code(1, "Fix the sound island"), code(12, "Banner of the shop"), code(30, "Clean up old projects")];
             st.talk.open = (name != "chat-new").then_some(4);
             st.talk.busy = busy.then_some(4);
             What::Chat

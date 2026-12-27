@@ -61,6 +61,7 @@ pub enum Msg {
     Cleaned(u64),
     /// Something about the answer in a conversation.
     Said(u64, crate::claude::Said),
+    Conversations(Vec<smooth_core::chat::Code>),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),

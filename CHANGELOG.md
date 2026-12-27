@@ -16,6 +16,7 @@ What this fork adds to 0.6.0.
   the pill or over an app that plays changes only that app, and a middle click on the pill mutes it.
 - An island that switches between two sound outputs with one click.
 - "Choose" in the timer card sets any length.
+- The list of the chat also shows the conversations of Claude Code on this PC, with their dates. A click goes on with one in the app of Claude, or in a terminal. A button opens claude.ai for the others.
 - Any colour as the accent: three sliders, or its code. It is the last one in the row under Settings → Appearance.
 - "Clean up" in the menu of the bar empties temporary files and caches, after showing how much each one holds.
 - Game mode in the quick settings, in place of the power tile. What it does is chosen in the settings.

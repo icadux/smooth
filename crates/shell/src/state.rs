@@ -57,6 +57,8 @@ pub enum What {
 #[derive(Clone, Debug, Default)]
 pub struct Talks {
     pub chats: Vec<smooth_core::chat::Chat>,
+    /// Those of Claude Code itself.
+    pub code: Vec<smooth_core::chat::Code>,
     pub open: Option<u64>,
     /// The one that is being answered.
     pub busy: Option<u64>,
@@ -311,6 +313,8 @@ pub enum Act {
     Talk(Talk),
     /// Choose any colour as the accent.
     OwnColour,
+    /// Go on with a conversation of Claude Code: which, and its folder.
+    GoOn(String, String),
     /// One of the accents to choose from.
     Preset(String),
     /// Go this many seconds on, or back.

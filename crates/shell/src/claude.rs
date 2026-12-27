@@ -197,9 +197,51 @@ fn turn(exe: &Path, c: &Chat, resume: bool, a: &Answer, tell: &impl Fn(Said)) ->
     }
     Ok(end)
 }
+fn is_session(s: &str) -> bool {
+    s.len() >= 16 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+/// The conversations of Claude Code on this PC, but for those of this panel. Only the two ends of each file are read.
+pub fn conversations() -> Vec<chat::Code> {
+    use std::io::{Read, Seek, SeekFrom};
+    const PART: u64 = 64 << 10;
+    let part = |f: &mut std::fs::File, from: u64, most: u64| {
+        let mut b = vec![];
+        let _ = f.seek(SeekFrom::Start(from)).and_then(|_| f.take(most).read_to_end(&mut b));
+        String::from_utf8_lossy(&b).into_owned()
+    };
+    let room = util::data_dir().join("claude");
+    let list = |p: PathBuf| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path());
+    let one = |p: PathBuf| {
+        let session = p.file_stem()?.to_str().filter(|s| p.extension().is_some_and(|e| e == "jsonl") && is_session(s))?.to_string();
+        let at = util::to_local(stamp(&p)?);
+        let mut f = std::fs::File::open(&p).ok()?;
+        let size = f.metadata().ok()?.len();
+        let head = part(&mut f, 0, PART);
+        // One long answer can push the name further up.
+        let (title, folder) = [PART, 32 * PART].iter().find_map(|n| chat::code(&head, &part(&mut f, size.saturating_sub(*n), *n)))?;
+        (Path::new(&folder) != room).then_some(chat::Code { session, title, folder, at })
+    };
+    projects().into_iter().flat_map(list).flat_map(list).filter_map(one).collect()
+}
+/// Go on with one of them: in the app of Claude if it is there, else in a terminal.
+pub fn go_on(session: &str, folder: &str) -> bool {
+    const NEW_CONSOLE: u32 = 0x10;
+    if !is_session(session) {
+        return false;
+    }
+    if util::handles("claude") {
+        return util::run(&format!("claude://resume?session={session}"), "", false);
+    }
+    let Some(exe) = exe() else { return false };
+    let mut c = Command::new(exe);
+    if Path::new(folder).is_dir() {
+        c.current_dir(folder);
+    }
+    c.args(["--resume", session]).creation_flags(NEW_CONSOLE).spawn().is_ok()
+}
 /// A conversation is deleted here, so what Claude Code kept of it goes too.
 pub fn forget(session: &str) {
-    if session.len() < 16 || !session.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+    if !is_session(session) {
         return;
     }
     let Some(dir) = projects() else { return };
