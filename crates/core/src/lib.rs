@@ -18,6 +18,7 @@ pub mod quickadd;
 pub mod release;
 pub mod removal;
 pub mod search;
+pub mod shelf;
 pub mod sound;
 pub mod stash;
 pub mod store;

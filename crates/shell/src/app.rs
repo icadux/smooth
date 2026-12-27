@@ -740,7 +740,7 @@ impl App {
             Tick::TrayClick => {
                 self.tray_click = None;
                 let ours = self.screens.iter().any(|s| s.input == wins::foreground());
-                if !ours && !self.soft && self.tray_menu.is_none() && self.panel().is_some_and(|p| matches!(p, What::Quick(_))) {
+                if !ours && !self.soft && self.tray_menu.is_none() && self.panel().is_some_and(|p| matches!(p, What::Quick(_) | What::Tray)) {
                     self.close(false);
                 }
             }
@@ -1082,6 +1082,16 @@ impl App {
                 self.windows();
                 self.refresh_search();
                 self.dirty |= topic::APPS | topic::SEARCH;
+            }
+            Msg::Games(v) => {
+                if st.games != v {
+                    st.games = v;
+                    self.dirty |= topic::APPS;
+                }
+            }
+            Msg::GameAdded(path, name) => {
+                self.set(move |c| c.bar.add_game(path.clone(), name.clone()));
+                self.open(What::Quick(Quick::Games), None, None);
             }
             Msg::AppsChanged => {
                 self.apps_changed(1200);
@@ -1685,6 +1695,8 @@ impl App {
             What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
+            What::Tray => Island::Tray,
+            What::Games => Island::Games,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
@@ -1761,6 +1773,7 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
+            What::Games | What::Quick(Quick::Games) => self.refresh_apps(),
             What::Chat => {
                 (self.st.talk.first, self.st.talk.rename, self.st.talk.follow) = (0, None, true);
                 self.st.drafts.remove(&Field::ChatFilter);
@@ -1949,8 +1962,8 @@ impl App {
         self.dirty |= topic::NOTES;
     }
     /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.
-    fn tray_in_panel(&self) -> bool {
-        self.panel() == Some(&What::Quick(Quick::Main))
+    pub fn tray_in_panel(&self) -> bool {
+        matches!(self.panel(), Some(What::Quick(Quick::Main) | What::Tray))
     }
     /// A tray app can only take focus for its menu if the foreground app grants it. Until the menu is gone the bar stays
     /// below it.

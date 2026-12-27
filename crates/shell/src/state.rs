@@ -51,6 +51,10 @@ pub enum What {
     Chat,
     /// What makes a sound right now.
     Player,
+    /// Every icon in the background.
+    Tray,
+    /// The folder with the games.
+    Games,
 }
 
 /// The conversations with Claude.
@@ -111,6 +115,8 @@ pub enum Quick {
     Power,
     /// What game mode does.
     Game,
+    /// Which games are in the folder.
+    Games,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -128,6 +134,8 @@ pub enum Menu {
     /// The languages to choose from.
     Language,
     Stash(u64),
+    /// One in the folder.
+    Game(String),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
 }
@@ -320,6 +328,8 @@ pub enum Act {
     /// Go this many seconds on, or back.
     Skip(f64),
     GameMode(bool),
+    /// Pick one as a file.
+    AddGame,
     /// Change one of its settings, and act on it if it is on.
     GameSet(Change),
     CacheClean,
@@ -492,6 +502,8 @@ pub struct State {
     pub volume_until: Option<Instant>,
     pub brief: Option<Brief>,
     pub tray: Vec<os::tray::Icon>,
+    /// Those found on this computer.
+    pub games: Vec<smooth_core::shelf::Game>,
 
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
@@ -586,6 +598,7 @@ impl State {
             volume_until: None,
             brief: None,
             tray: vec![],
+            games: vec![],
             weather: None,
             towns: vec![],
             events: vec![],
@@ -694,6 +707,15 @@ impl State {
     }
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
+    }
+    /// The games in the folder, by name.
+    pub fn games_shown(&self) -> Vec<smooth_core::shelf::Game> {
+        let b = &self.cfg.bar;
+        let found = self.games.iter().filter(|g| b.holds_game(&g.id, g.doubt)).cloned();
+        smooth_core::shelf::tidy(self.games_added().chain(found).collect())
+    }
+    pub fn games_added(&self) -> impl Iterator<Item = smooth_core::shelf::Game> + '_ {
+        self.cfg.bar.games_added.iter().map(|a| smooth_core::shelf::Game { id: a.path.clone(), name: a.name.clone(), icon: a.path.clone(), ..Default::default() })
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)

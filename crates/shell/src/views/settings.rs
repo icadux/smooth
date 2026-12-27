@@ -189,6 +189,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
         Island::Sound => tr("Sound output"),
+        Island::Games => tr("Games"),
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
@@ -263,6 +264,12 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
+            l.toggle(tr("Arrow with all tray icons"), tr("Next to those on the bar, instead of in the quick settings"), cfg.bar.has_tray_arrow(), |c| {
+                if c.bar.tray_arrow && !c.bar.has_tray_arrow() {
+                    c.bar.tray_arrow = false;
+                }
+                c.bar.toggle_tray_arrow()
+            });
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
@@ -273,6 +280,9 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.order.contains(&Island::Sound) {
                 l.toggle(tr("Name of the output"), tr("Next to its icon on the bar"), cfg.bar.sound_name, |c| c.bar.sound_name ^= true);
                 l.button(tr("Outputs to switch between"), "", tr("Choose"), Act::Open(What::Quick(Quick::Sound)));
+            }
+            if cfg.bar.order.contains(&Island::Games) {
+                l.button(tr("Games in the folder"), "", tr("Choose"), Act::Open(What::Quick(Quick::Games)));
             }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);

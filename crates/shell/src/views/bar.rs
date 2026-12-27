@@ -78,7 +78,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
-            Island::ShowDesktop => Some(s.label.clone()),
+            Island::ShowDesktop | Island::Games => Some(s.label.clone()),
             Island::Sound => Some(s.detail.clone()),
             _ => None,
         };
@@ -142,6 +142,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Sound => Some((tr("Switch the output").into(), Act::SwapSound)),
+        Island::Games => Some((tr("Games").into(), Act::Toggle(What::Games))),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
@@ -258,23 +259,34 @@ fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
 
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     let pins: Vec<_> = pinned_tray(st).collect();
-    if pins.is_empty() {
+    let arrow = st.cfg.bar.has_tray_arrow();
+    if pins.is_empty() && !arrow {
         return;
     }
     let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
     let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
-    f.gap(5.0);
+    f.gap(if arrow && pins.is_empty() { 4.0 } else { 5.0 });
+    if arrow {
+        let glyph = if st.cfg.bar.edge == smooth_core::config::Edge::Bottom { g::UP } else { g::DOWN };
+        f.add(32.0, |ui, r| {
+            let q = r.center(32.0, 32.0);
+            let label = tr("In the background");
+            ui.p.icon(glyph, q, 12.0, ui.c.text);
+            ui.spot(q, label, 11.0, Act::Toggle(What::Tray)).tip = Some(label.into());
+        });
+    }
     for &i in &pins[..visible] {
         f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
     }
-    if visible < pins.len() {
+    // The arrow shows the rest.
+    if visible < pins.len() && !arrow {
         f.add(36.0, |ui, r| {
             let q = r.center(36.0, 32.0);
             ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
             ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
         });
     }
-    f.gap(5.0);
+    f.gap(if arrow && pins.is_empty() { 4.0 } else { 5.0 });
 }
 
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
@@ -284,6 +296,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Games => return f.add(H, |ui, r| ui.p.icon(g::GAME, r, 17.0, c.accent)),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);

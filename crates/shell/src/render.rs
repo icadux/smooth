@@ -218,7 +218,24 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Cache
         }
         "quick" => What::Quick(Quick::Main),
-        "tray-quick" | "tray-pins" | "tray-bar" => {
+        "games" | "games-pick" | "games-none" => {
+            let game = |id: &str, name: &str| smooth_core::shelf::Game { id: id.into(), name: name.into(), icon: id.into(), ..Default::default() };
+            if name != "games-none" {
+                st.games = os::games::find(&{
+                    let mut v = os::apps::installed();
+                    v.extend(os::apps::steam());
+                    v
+                });
+                st.games.push(smooth_core::shelf::Game { doubt: true, ..game(r"C:\Windows\System32\mspaint.exe", "A program Windows knows") });
+                st.cfg.bar.add_game(r"C:\Windows\System32\notepad.exe".into(), "Added by hand".into());
+            }
+            if name == "games-pick" {
+                What::Quick(Quick::Games)
+            } else {
+                What::Games
+            }
+        }
+        "tray-quick" | "tray-pins" | "tray-bar" | "tray-all" | "arrow-quick" | "arrow-bar" => {
             for (id, label) in [
                 ("Microsoft.Windows.Explorer", "Explorer"),
                 (r"C:\Windows\System32\notepad.exe", "Notepad"),
@@ -239,14 +256,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     st.cfg.bar.toggle_tray_pin(id);
                 }
             }
+            if name.starts_with("arrow") || name == "tray-all" {
+                st.cfg.bar.toggle_tray_arrow();
+                st.cfg.bar.order.insert(0, Island::Games);
+            }
             match name {
-                "tray-bar" => {
+                "tray-bar" | "arrow-bar" => {
                     st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Github | Island::Ai));
                     st.tasks.retain(|t| matches!(t.id.as_str(), "Microsoft.Windows.Explorer" | "MSEdge" | "Notes"));
                     st.code = None;
                     return Some(vec![]);
                 }
-                "tray-quick" => What::Quick(Quick::Main),
+                "tray-all" => What::Tray,
+                "tray-quick" | "arrow-quick" => What::Quick(Quick::Main),
                 _ => What::Quick(Quick::Tray),
             }
         }

@@ -11,8 +11,17 @@ const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
 
-fn tray(st: &State) -> Vec<usize> {
+pub(super) fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
+}
+
+/// Those in Quick settings: none while the arrow on the bar has them.
+fn background(st: &State) -> Vec<usize> {
+    if st.cfg.bar.has_tray_arrow() {
+        vec![]
+    } else {
+        tray(st)
+    }
 }
 
 fn tray_label(st: &State, i: usize) -> String {
@@ -26,6 +35,12 @@ fn tray_label(st: &State, i: usize) -> String {
 
 pub(super) fn toggle_pin(key: String) -> Act {
     Act::Set(Rc::new(move |cfg| cfg.bar.toggle_tray_pin(&key)))
+}
+
+/// Out of the folder of games: one that was added by hand is forgotten.
+pub(super) fn take_out(st: &State, id: &str) -> Act {
+    let (id, added) = (id.to_string(), st.cfg.bar.games_added.iter().any(|a| a.path == id));
+    Act::Set(Rc::new(move |cfg| if added { cfg.bar.games_added.retain(|a| a.path != id) } else { cfg.bar.toggle_game(&id) }))
 }
 
 pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
@@ -54,13 +69,14 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
+            let n = background(st).len().div_ceil(TRAY_COLS) as f32;
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 46.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Game => (PAD * 2.0 + 48.0 + game_height(st)).min(660.0),
+        Quick::Games => (PAD * 2.0 + 48.0 + games_height(st) + 46.0).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
     (W, h.min(ctx.h - 24.0))
@@ -73,6 +89,9 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         Quick::Tray => {
             let mut a = a;
             head(ui, &mut a, tr("Show on the bar"), None);
+            if ui.st.cfg.bar.has_tray_arrow() {
+                ui.out.spots[0].act = Act::Open(What::Tray);
+            }
             let n = tray(ui.st).len();
             if n == 0 {
                 ui.center(tr("No tray icons"), a, 13.0, 400, ui.c.dim);
@@ -89,6 +108,16 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             ui.out.body = Some((a, 46.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)));
         }
         Quick::Power => power(ui, a),
+        Quick::Games => {
+            let mut a = a;
+            head(ui, &mut a, tr("Games in the folder"), None);
+            if ui.st.cfg.bar.order.contains(&smooth_core::config::Island::Games) {
+                ui.out.spots[0].act = Act::Open(What::Games);
+            }
+            ui.button(a.cut_bottom(36.0), Some(g::ADD), tr("Add a game…"), Kind::Normal, Act::AddGame);
+            a.cut_bottom(10.0);
+            ui.out.body = Some((a, games_height(ui.st)));
+        }
         Quick::Game => {
             let mut a = a;
             let on = ui.st.game_mode;
@@ -227,7 +256,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     } else {
         shortcuts(ui, tiles);
     }
-    let icons = tray(st);
+    let icons = background(st);
     if !icons.is_empty() {
         let mut heading = a.cut_top(28.0).inset(4.0, 0.0);
         let label = tr("Pin icons");
@@ -458,8 +487,46 @@ pub fn body(ui: &mut Ui, q: Quick) {
             sessions(ui, a);
         }
         Quick::Game => game(ui, a),
+        Quick::Games => games(ui, a),
         Quick::Main if st.mixer => sessions(ui, a),
         _ => {}
+    }
+}
+
+const GAME: f32 = 46.0;
+fn games_height(st: &State) -> f32 {
+    let doubts = st.games.iter().any(|g| g.doubt) as u8 as f32;
+    (st.games.len() + st.cfg.bar.games_added.len()).max(1) as f32 * GAME + doubts * 58.0
+}
+/// Every game that was found, to be switched off, and those added by hand, to be taken away.
+fn games(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let added: Vec<_> = st.games_added().collect();
+    if st.games.is_empty() && added.is_empty() {
+        return ui.text(tr("No games found on this computer"), a.cut_top(GAME).inset(4.0, 0.0), 13.0, 400, c.faint);
+    }
+    let (sure, doubts): (Vec<_>, Vec<_>) = st.games.iter().partition(|g| !g.doubt);
+    let rows = added.iter().map(|g| (g, true)).chain(sure.into_iter().chain(doubts).map(|g| (g, false)));
+    let mut told = false;
+    for (game, own) in rows {
+        if game.doubt && !std::mem::replace(&mut told, true) {
+            a.cut_top(12.0);
+            ui.text(tr("Perhaps games"), a.cut_top(24.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+            ui.text(tr("Windows took them for games once"), a.cut_top(22.0).inset(4.0, 0.0), 11.5, 400, c.faint);
+        }
+        let r = a.cut_top(GAME).inset(0.0, 2.0);
+        ui.p.fill(r, 13.0, c.card);
+        let mut row = r.inset(12.0, 0.0);
+        if own {
+            let label = tr("Take out of the folder");
+            ui.icon_button(row.cut_right(32.0).center(32.0, 32.0), g::DELETE, &format!("{}: {label}", game.name), take_out(st, &game.id)).tip = Some(label.into());
+        } else {
+            ui.toggle(r, 12.0, 13.0, st.cfg.bar.holds_game(&game.id, game.doubt), &game.name, take_out(st, &game.id));
+            row.cut_right(54.0);
+        }
+        super::games::picture(ui, game, row.cut_left(26.0).center(26.0, 26.0));
+        row.cut_left(10.0);
+        ui.text(&game.name, row, 13.0, 500, c.text);
     }
 }
 
@@ -578,6 +645,40 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_arrow_takes_the_icons_out_of_quick_settings() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let none = size(&st, ctx, Quick::Main);
+        let mut icon = smooth_platform::tray::Icon::default();
+        icon.image = Some(std::sync::Arc::new(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![0; 4] }));
+        st.tray.push(icon);
+        assert_eq!(tray(&st).len(), 1);
+        assert!(size(&st, ctx, Quick::Main).1 > none.1);
+        st.cfg.bar.toggle_tray_arrow();
+        assert_eq!(size(&st, ctx, Quick::Main), none);
+    }
+    #[test]
+    fn a_game_leaves_the_folder_and_comes_back() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.games = vec![smooth_core::shelf::Game { id: "a".into(), name: "A".into(), ..Default::default() }];
+        st.cfg.bar.add_game("b.exe".into(), "B".into());
+        let press = |st: &mut State, id: &str| {
+            let Act::Set(f) = take_out(st, id) else { panic!() };
+            f(&mut st.cfg);
+        };
+        let names = |st: &State| st.games_shown().iter().map(|g| g.name.clone()).collect::<String>();
+        assert_eq!(names(&st), "AB");
+        press(&mut st, "a");
+        press(&mut st, "b.exe");
+        assert_eq!(names(&st), "");
+        press(&mut st, "a");
+        assert_eq!(names(&st), "A");
+        assert!(st.cfg.bar.games_added.is_empty());
+    }
 
     #[test]
     fn mixer_keeps_volume_and_tray_in_place() {

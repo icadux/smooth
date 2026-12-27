@@ -221,7 +221,7 @@ fn item(id: &str) -> Result<IShellItem> {
 }
 
 /// The program behind a shortcut, and the arguments it is started with.
-fn behind(id: &str) -> (String, String) {
+pub(crate) fn behind(id: &str) -> (String, String) {
     let Some(i) = item(id).ok().and_then(|i| i.cast::<IShellItem2>().ok()) else { return Default::default() };
     // Windows fills in `%windir%` and the like for a shortcut, but not for a program.
     let mut args = vec![0u16; 32_768];
@@ -350,7 +350,7 @@ fn steam_icon(app: &str, px: i32) -> Option<Pixels> {
 }
 
 pub fn launch(id: &str, admin: bool) -> bool {
-    if id.starts_with("steam:") {
+    if ["steam:", "com.epicgames.launcher:", "uplay:"].iter().any(|s| id.starts_with(s)) {
         return crate::util::open(id);
     }
     let direct = id.contains(":\\");

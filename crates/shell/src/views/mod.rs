@@ -3,6 +3,7 @@ pub mod bar;
 pub mod cache;
 pub mod chat;
 pub mod clips;
+pub mod games;
 pub mod home;
 pub mod menu;
 pub mod player;
@@ -71,6 +72,8 @@ pub fn title(st: &State, w: &What) -> String {
         What::Tip(t) => t.clone(),
         What::Cache => tr("Clean up").into(),
         What::Player => tr("What is playing").into(),
+        What::Tray => tr("In the background").into(),
+        What::Games => tr("Games").into(),
         What::Chat => tr("Conversation with Claude").into(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
     }
@@ -83,7 +86,9 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Tray) => TRAY | ICONS,
-        What::Island(I::ShowDesktop) => 0,
+        What::Tray => TRAY | ICONS | VIEW,
+        What::Games => APPS | ICONS | VIEW,
+        What::Island(I::ShowDesktop | I::Games) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
@@ -103,6 +108,7 @@ pub fn topics(w: &What) -> u32 {
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
+        What::Quick(Quick::Games) => APPS | ICONS | VIEW,
         What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER,
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA | SOUND,
@@ -176,6 +182,8 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Clips => clips::size(ctx),
         What::Chat => chat::size(st, ctx),
         What::Player => player::size(st),
+        What::Tray => games::tray_size(st),
+        What::Games => games::size(st, ctx),
         What::Shot => clips::shot_size(st),
         What::Update => update::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
@@ -220,6 +228,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Clips => clips::draw(ui),
         What::Chat => chat::draw(ui),
         What::Player => player::draw(ui),
+        What::Tray => games::draw_tray(ui),
+        What::Games => games::draw(ui),
         What::Shot => clips::shot(ui),
         What::Update => update::draw(ui),
         What::Switcher => switcher::draw(ui),
@@ -247,6 +257,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),
         What::Chat => chat::body(ui),
+        What::Games => games::body(ui),
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),
         What::Update => update::body(ui),

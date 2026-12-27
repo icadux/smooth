@@ -3,6 +3,15 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Unreleased
+
+### New
+
+- An arrow on the bar can show every icon in the background, like the one of Windows. They leave the quick settings then. Turn it on
+  under Settings → Bar → Islands.
+- A folder with the games of this PC: a click opens it, another one starts a game. It finds those of Steam, Epic, Riot, Xbox, GOG,
+  Ubisoft and Google Play Games. Turn on "Games" under Settings → Bar → Islands, choose which ones are in it, and add others as files.
+
 ## 0.7.0
 
 What this fork adds to 0.6.0.

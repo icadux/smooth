@@ -9,6 +9,7 @@ pub mod cache;
 pub mod clipboard;
 pub mod files;
 pub mod game;
+pub mod games;
 pub mod image;
 pub mod keys;
 pub mod media;

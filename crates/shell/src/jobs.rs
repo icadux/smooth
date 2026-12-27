@@ -44,6 +44,9 @@ pub enum Msg {
     /// The id and the name of an app that is gone, or what went wrong.
     Uninstalled(String, String, Result<(), String>),
     Apps(Vec<os::apps::App>),
+    Games(Vec<smooth_core::shelf::Game>),
+    /// The path and the name of a game picked as a file.
+    GameAdded(String, String),
     /// Installed apps changed on this computer.
     AppsChanged,
     /// What is pinned to the Windows taskbar.
@@ -288,7 +291,11 @@ pub fn apps(link: &Link) {
         v.sort_by_key(|a| a.name.chars().flat_map(|c| smooth_core::search::fold(c).to_lowercase()).collect::<String>());
         // A newer scan has started in the meantime.
         if APPS.load(SeqCst) == turn {
-            link.send(Msg::Apps(v));
+            link.send(Msg::Apps(v.clone()));
+            let games = os::games::find(&v);
+            if APPS.load(SeqCst) == turn {
+                link.send(Msg::Games(games));
+            }
         }
     });
 }
@@ -582,6 +589,15 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
 }
 
 /// Let the user choose a picture for an app.
+pub fn add_game(link: &Link) {
+    let link = link.clone();
+    thread("game", move || {
+        if let Some(p) = crate::pick::game() {
+            let name = os::games::name(&p);
+            link.send(Msg::GameAdded(p, name));
+        }
+    });
+}
 pub fn choose_icon(link: &Link, id: String) {
     let link = link.clone();
     thread("icon", move || {

@@ -106,6 +106,8 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Tray,
+    /// A folder with the games.
+    Games,
     ShowDesktop,
 }
 
@@ -124,6 +126,7 @@ impl Island {
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
+        Island::Games,
         Island::ShowDesktop,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
@@ -215,6 +218,11 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// An arrow next to them that shows all of them, in place of the list in Quick settings.
+    pub tray_arrow: bool,
+    /// Games that are in the folder although they would not be, or the other way round.
+    pub games_changed: Vec<String>,
+    pub games_added: Vec<crate::shelf::Added>,
 }
 
 impl Bar {
@@ -223,11 +231,24 @@ impl Bar {
             self.tray_pins.retain(|k| k != key);
         } else {
             self.tray_pins.push(key.to_owned());
-            if !self.order.contains(&Island::Tray) {
-                let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
-                self.order.insert(at, Island::Tray);
-            }
+            self.place_tray();
         }
+    }
+    fn place_tray(&mut self) {
+        if !self.order.contains(&Island::Tray) {
+            let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
+            self.order.insert(at, Island::Tray);
+        }
+    }
+    pub fn toggle_tray_arrow(&mut self) {
+        self.tray_arrow ^= true;
+        if self.tray_arrow {
+            self.place_tray();
+        }
+    }
+    /// Whether the arrow has the icons that Quick settings would show otherwise.
+    pub fn has_tray_arrow(&self) -> bool {
+        self.tray_arrow && self.order.contains(&Island::Tray)
     }
 }
 
@@ -396,6 +417,9 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            tray_arrow: false,
+            games_changed: vec![],
+            games_added: vec![],
         }
     }
 }
@@ -562,6 +586,12 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+        // The arrow needs the island too, and says nothing without it.
+        c.bar.order.retain(|i| *i != Island::Tray);
+        c.bar.toggle_tray_arrow();
+        assert!(c.bar.has_tray_arrow());
+        c.bar.order.retain(|i| *i != Island::Tray);
+        assert!(!c.bar.has_tray_arrow());
     }
     #[test]
     fn languages_round_trip() {
