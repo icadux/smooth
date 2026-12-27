@@ -69,7 +69,7 @@ permission, and a click opens that thread. Off until you switch it on under *Not
 Write your answer beside it, and it comes out in the language of the other person, ready to be pasted.
 
 **The batteries of headset, keyboard and mouse** can stand on the bar as small rings: many headsets with a USB receiver of their own, the mice and
-keyboards of Logitech, and what is connected over Bluetooth.
+keyboards of Logitech, two mice of Rapoo (VT3 MAX and MT760), keyboards of Aula such as the F75, and what is connected over Bluetooth.
 
 These four are off until you switch them on in the settings.
 
@@ -239,6 +239,8 @@ The film and the banner above are code too: see [`film`](film).
 
 The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
 MIT or Apache 2.0. How to ask headsets for their battery comes from [HeadsetControl](https://github.com/Sapd/HeadsetControl) and
-from the taskbar Solis, both under the GPL. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
+from the taskbar Solis, both under the GPL, and how to ask keyboards of Aula from
+[aula-f99-pro-hub](https://github.com/xx12ek/aula-f99-pro-hub) and
+[halobattery-mchose-zh](https://github.com/baigegege/halobattery-mchose-zh). Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
 
 Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.

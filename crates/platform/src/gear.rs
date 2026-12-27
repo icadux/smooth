@@ -1,5 +1,6 @@
-//! How much is left in what else runs on a battery: the mice and keyboards of Logitech, asked through their receiver, and
-//! whatever is connected over Bluetooth. Headsets have a file of their own.
+//! How much is left in what else runs on a battery: the mice and keyboards of Logitech and the keyboards of Aula, asked
+//! through their receiver, the mice of Rapoo, which tell it by themselves, and whatever is connected over Bluetooth. Headsets
+//! have a file of their own.
 use crate::headset::{along, paths, Channel, Heard, Watch, LOGITECH};
 use crate::Post;
 use std::collections::HashMap;
@@ -134,6 +135,99 @@ fn short(name: &str) -> String {
     }
 }
 
+fn is_at(path: &str, vendor: u16, product: u16) -> bool {
+    path.to_lowercase().contains(&format!("vid_{vendor:04x}&pid_{product:04x}"))
+}
+
+/// A mouse of Rapoo. It says how it stands now and then, so it is only listened to and never asked.
+struct Rapoo {
+    name: &'static str,
+    product: u16,
+    /// How long a report is, and how it begins.
+    long: u16,
+    head: &'static [u8],
+    /// Where the state is. The percentage comes after it.
+    at: usize,
+}
+const RAPOO: u16 = 0x24ae;
+static MICE: &[Rapoo] = &[Rapoo { name: "Rapoo VT3 MAX", product: 0x1417, long: 19, head: &[0x07, 0x20], at: 7 }, Rapoo { name: "Rapoo MT760", product: 0x186a, long: 8, head: &[0xbb, 0xb0], at: 5 }];
+impl Rapoo {
+    fn read(&self, r: &[u8]) -> Option<Gear> {
+        let &[state, level, ..] = r.strip_prefix(self.head)?.get(self.at - self.head.len()..)? else { return None };
+        // 1 is on battery, 2 charges slowly, 3 fast.
+        ((1..=3).contains(&state) && level <= 100).then(|| Gear { kind: Kind::Mouse, name: self.name.into(), battery: level, charging: state > 1 })
+    }
+}
+/// It stays open, so that Windows keeps what is said between two rounds.
+struct Listened {
+    channel: Channel,
+    mouse: &'static Rapoo,
+    last: Option<Gear>,
+}
+impl Listened {
+    /// The newest of what was said since the last time. An error means that it was unplugged.
+    fn hear(&mut self) -> Result<()> {
+        for _ in 0..64 {
+            let Heard::Report(r) = self.channel.next(None, Duration::ZERO)? else { break };
+            self.last = self.mouse.read(&r).or(self.last.take());
+        }
+        Ok(())
+    }
+}
+
+/// The receiver of Compx, which many makers put their name on. Only questions are ever sent.
+const COMPX: (u16, u16) = (0x3554, 0xfa09);
+/// The keyboard answers over the air, so it takes longer.
+const AIR: Duration = Duration::from_millis(500);
+fn compx_question(what: u8) -> [u8; 20] {
+    let mut q = [0; 20];
+    (q[0], q[1], q[2]) = (0x13, what, 1);
+    q[19] = q.iter().fold(0, |a: u8, b| a.wrapping_add(*b));
+    q
+}
+/// What the answer carries. The fifth byte says how much that is.
+fn compx_answer(what: u8, r: &[u8]) -> Option<&[u8]> {
+    let (sum, rest) = r.split_last()?;
+    let right = r.len() == 20 && r.starts_with(&[0x13, what]) && rest.iter().fold(0, |a: u8, b| a.wrapping_add(*b)) == *sum;
+    // The question itself may come back, with nothing in it.
+    rest.get(5..5 + (r.get(4)? & 0x0f) as usize).filter(|d| right && !d.is_empty())
+}
+fn compx_battery(d: &[u8]) -> Option<(u8, bool)> {
+    let &[level @ 0..=100, state, ..] = d else { return None };
+    Some((level, state & 0x10 != 0))
+}
+/// The receiver is the same for all, but the keyboard knows its model.
+fn compx_name(d: &[u8]) -> &'static str {
+    match d {
+        [_, _, _, _, 0x00, 0xcd, ..] => "AULA F75",
+        [_, _, _, _, 0x01, 0x58, ..] => "AULA F99 Pro",
+        _ => smooth_core::i18n::tr("Keyboard"),
+    }
+}
+fn compx_ask(c: &Channel, what: u8) -> Result<Option<Vec<u8>>> {
+    c.send(&compx_question(what))?;
+    let end = Instant::now() + AIR;
+    while let Some(left) = end.checked_duration_since(Instant::now()) {
+        let Heard::Report(r) = c.next(None, left)? else { break };
+        if let Some(d) = compx_answer(what, &r) {
+            return Ok(Some(d.to_vec()));
+        }
+    }
+    Ok(None)
+}
+/// `None` while it sleeps or is off.
+fn compx(c: &Channel, known: Option<&Gear>) -> Result<Option<Gear>> {
+    let Some((battery, charging)) = compx_ask(c, 0x4a)?.and_then(|d| compx_battery(&d)) else { return Ok(None) };
+    let name = match known {
+        Some(g) => g.name.clone(),
+        None => match compx_ask(c, 0x05)? {
+            Some(d) => compx_name(&d).into(),
+            None => return Ok(None),
+        },
+    };
+    Ok(Some(Gear { kind: Kind::Keyboard, name, battery, charging }))
+}
+
 /// The channels of Logitech with the long reports, headsets aside.
 fn receivers() -> Vec<String> {
     let id = format!("vid_{LOGITECH:04x}&");
@@ -169,6 +263,10 @@ fn bluetooth() -> Vec<Gear> {
 #[derive(Default)]
 struct Round {
     known: HashMap<(String, u8), (Known, Option<Gear>)>,
+    /// The mice of Rapoo, by path.
+    mice: HashMap<String, Listened>,
+    /// The keyboards behind a receiver of Compx, by path.
+    keyboards: HashMap<String, Gear>,
     /// Behind some receiver nobody has answered yet.
     quiet: bool,
 }
@@ -183,12 +281,39 @@ impl Round {
             let _ = self.one(&path, &c);
             self.quiet |= !self.known.iter().any(|((p, _), (_, g))| *p == path && g.is_some());
         }
+        self.others();
         let mut v: Vec<Gear> = self.known.values().filter_map(|k| k.1.clone()).collect();
+        v.extend(self.mice.values().filter_map(|m| m.last.clone()));
+        v.extend(self.keyboards.values().cloned());
         v.extend(bluetooth());
         v.sort_by(|a, b| (a.kind as u8, &a.name).cmp(&(b.kind as u8, &b.name)));
         // By cable and by receiver at once it is still one.
         v.dedup_by(|a, b| a.kind == b.kind && a.name == b.name);
         v
+    }
+    /// Those that are not of Logitech. One that is silent is no reason to ask everybody more often.
+    fn others(&mut self) {
+        let all = paths();
+        self.mice.retain(|p, m| all.contains(p) && m.hear().is_ok());
+        self.keyboards.retain(|p, _| all.contains(p));
+        for path in all {
+            if let Some(mouse) = MICE.iter().find(|m| is_at(&path, RAPOO, m.product)).filter(|_| !self.mice.contains_key(&path)) {
+                if let Some(channel) = Channel::of(&path, 0xff00, mouse.long) {
+                    self.mice.insert(path, Listened { channel, mouse, last: None });
+                }
+            } else if is_at(&path, COMPX.0, COMPX.1) {
+                let Some(c) = Channel::of(&path, 0xff02, 20) else { continue };
+                match compx(&c, self.keyboards.get(&path)) {
+                    Ok(Some(g)) => _ = self.keyboards.insert(path, g),
+                    // It sleeps, with as much as it had.
+                    _ => {
+                        if let Some(g) = self.keyboards.get_mut(&path) {
+                            g.charging = false;
+                        }
+                    }
+                }
+            }
+        }
     }
     fn one(&mut self, path: &str, c: &Channel) -> Result<()> {
         // A device on a cable is 0xff, those behind a receiver are counted.
@@ -247,6 +372,34 @@ mod tests {
         assert_eq!(battery(Way::Voltage, &[1]), None);
     }
     #[test]
+    fn mice_of_rapoo_tell_by_themselves() {
+        // As two of them said it.
+        let vt3 = [0x07, 0x20, 0, 0xe8, 3, 0xe8, 3, 1, 0x64, 0, 4, 0x84, 1, 0x17, 0x46, 0, 2, 2, 0xb7];
+        let mt760 = [0xbb, 0xb0, 2, 0, 0, 1, 0x5e, 4];
+        let say = |m: usize, r: &[u8]| MICE[m].read(r).map(|g| (g.battery, g.charging));
+        assert_eq!(say(0, &vt3), Some((100, false)));
+        assert_eq!(say(1, &mt760), Some((94, false)));
+        assert_eq!(say(1, &[0xbb, 0xb0, 2, 0, 0, 3, 40, 4]), Some((40, true)));
+        // Another report, a state nobody knows, and one that is cut off.
+        assert_eq!(say(1, &vt3), None);
+        assert_eq!(say(1, &[0xbb, 0xb0, 2, 0, 0, 0, 40, 4]), None);
+        assert_eq!(say(1, &mt760[..6]), None);
+        assert_eq!(say(0, &[]), None);
+    }
+    #[test]
+    fn the_receiver_of_compx_is_asked() {
+        // As an Aula F75 said it.
+        let mut r = [0x13, 0x4a, 1, 0, 2, 0x5c, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xcc];
+        assert_eq!(compx_answer(0x4a, &r).and_then(compx_battery), Some((92, true)));
+        assert_eq!(compx_answer(0x05, &r), None);
+        r[5] = 50;
+        assert_eq!(compx_answer(0x4a, &r), None);
+        assert_eq!(compx_answer(0x4a, &compx_question(0x4a)), None);
+        assert_eq!(compx_answer(0x4a, &[0x13]), None);
+        assert_eq!(compx_battery(&[80, 1]), Some((80, false)));
+        assert_eq!(compx_name(&[3, 0, 0, 0, 0, 0xcd, 1]), "AULA F75");
+    }
+    #[test]
     fn names_are_short() {
         assert_eq!(short("G915 TKL LIGHTSPEED Wireless RGB Mechanical Gaming Keyboard"), "G915 TKL");
         assert_eq!(short("Wireless Mouse\0"), "Wireless Mouse");
@@ -261,8 +414,12 @@ mod tests {
             let t = Instant::now();
             let mut r = Round::default();
             tx.send((r.go(), t.elapsed())).unwrap();
-            let t = Instant::now();
-            tx.send((r.go(), t.elapsed())).unwrap();
+            // Mice of Rapoo take their time.
+            for _ in 0..4 {
+                std::thread::sleep(Duration::from_secs(12));
+                let t = Instant::now();
+                tx.send((r.go(), t.elapsed())).unwrap();
+            }
         });
         for x in rx {
             println!("{x:?}");

@@ -549,6 +549,10 @@ impl Channel {
     pub fn hidpp(path: &str) -> Option<Channel> {
         Channel::with(path, |caps| caps.UsagePage >= 0xff00 && caps.OutputReportByteLength == HIDPP)
     }
+    /// The channel of a maker that is known by its page and by how long its reports are.
+    pub fn of(path: &str, page: u16, answer: u16) -> Option<Channel> {
+        Channel::with(path, |caps| caps.UsagePage == page && caps.InputReportByteLength == answer && caps.OutputReportByteLength > 0)
+    }
     fn with(path: &str, suits: impl FnOnce(&HIDP_CAPS) -> bool) -> Option<Channel> {
         let open = |access| unsafe { CreateFileW(&HSTRING::from(path), access, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, None).map(File) };
         // The wrong channels are left out before one is opened for reading.

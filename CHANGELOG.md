@@ -15,7 +15,8 @@ those who use Smooth: what they will notice, in plain words.
   "Side by side" puts each game on the bar like an app instead.
 - The batteries of your wireless headset, keyboard and mouse on the bar, as small rings close together, with numbers, or only the one that
   runs out first. A click lists them all, and there is a word when one runs low. It reads many headsets of Logitech, SteelSeries,
-  Corsair, HyperX and Astro and the mice and keyboards of Logitech through their own USB receiver, and others over Bluetooth. Turn on
+  Corsair, HyperX and Astro, the mice and keyboards of Logitech, the mice VT3 MAX and MT760 of Rapoo and keyboards of Aula such as
+  the F75 through their own USB receiver, and others over Bluetooth. Turn on
   "Batteries of what is wireless" under Settings → Bar → Islands.
 - Several bars: one for work and one for games, each with its own islands and apps. Turn the wheel over the island to change, and let
   game mode do it for you. Settings → Profiles and windows.
