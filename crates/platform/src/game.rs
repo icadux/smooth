@@ -117,7 +117,9 @@ mod tests {
     }
     #[test]
     fn a_program_waits_and_comes_back() {
-        let mut p = std::process::Command::new("ping.exe").args(["-n", "20", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        use std::os::windows::process::CommandExt;
+        // Whoever runs the tests may itself be below the usual priority, and a program begins where its parent is.
+        let mut p = std::process::Command::new("ping.exe").args(["-n", "20", "127.0.0.1"]).creation_flags(NORMAL_PRIORITY_CLASS.0).stdout(std::process::Stdio::null()).spawn().unwrap();
         let class = |pid| with(pid, |h, _| unsafe { GetPriorityClass(h) }).unwrap();
         let (pid, before) = (p.id(), class(p.id()));
         assert_eq!(before, NORMAL_PRIORITY_CLASS.0);
