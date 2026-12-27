@@ -255,17 +255,24 @@ impl App {
     /// Copy it, go back to the window the user was in, and press Ctrl+V there.
     pub fn paste(&mut self, id: u64) {
         let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
+        if !self.paste_there(&k) {
+            self.copy_item(id);
+        }
+    }
+    /// False if there is nowhere to put it.
+    pub fn paste_there(&mut self, k: &StashKind) -> bool {
         let to = self.before();
         // Windows does not pass keys on to a program that may do more than we may.
         let blocked = to == 0 || !wins::exists(to) || wins::is_shell(wins::pid(util::hwnd(to))) || wins::elevated(wins::pid(util::hwnd(to))) && !wins::elevated(std::process::id());
         if blocked || self.run.hands_off {
-            return self.copy_item(id);
+            return false;
         }
         // Moving up is for when nobody is looking any more.
         self.close(false);
         self.keep(k.clone());
-        self.pasting = Some(Pasting { what: Some(k), to, since: Instant::now(), there: None });
+        self.pasting = Some(Pasting { what: Some(k.clone()), to, since: Instant::now(), there: None });
         self.later(Tick::Paste, 0);
+        true
     }
     /// The next step on the way. It waits for the keys that chose it to be released: an Enter that is
     /// still down would repeat in the other window, and in a chat that sends the message.

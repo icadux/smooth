@@ -1264,6 +1264,7 @@ impl App {
             Msg::Places(i, p) => self.remembered(i, p),
             Msg::Arranged(missing) => self.arranged(missing),
             Msg::Translation(id, s) => self.translated(id, s),
+            Msg::Reply(id, s) => self.replied(id, s),
         }
     }
 

@@ -7,6 +7,7 @@ use smooth_core::config::Config;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::layouts::{Layout, Place};
+use smooth_core::stash::StashKind;
 use smooth_core::translate::{self, Answer, By, Translate};
 use smooth_platform::{layouts, read, util, web};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -21,7 +22,8 @@ pub enum Step {
     Reading,
     /// What it says.
     Text(String),
-    Done(String),
+    /// In the other language, and the one it was in, if that is known.
+    Done(String, String),
     Failed(String),
     /// The user thought better of it.
     Dropped,
@@ -71,6 +73,11 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Scene::Translate { ask } => self.translate(ask),
+            Scene::ReplyIn(tag) => {
+                self.reply_to(tag);
+                self.reply_now();
+            }
+            Scene::PasteReply => self.paste_reply(),
         }
     }
 
@@ -150,7 +157,7 @@ impl App {
                 Some(t) if t.trim().is_empty() => tell(Step::Failed(tr("No text there that could be read").into())),
                 Some(t) => {
                     tell(Step::Text(t.clone()));
-                    tell(turn(&t, &cfg));
+                    tell(turn(&t, "", code(&cfg), cfg.by));
                 }
             }
         });
@@ -164,7 +171,7 @@ impl App {
         self.st.translation.stage = Translating::Asking;
         self.dirty |= topic::VIEW;
         let (id, link, cfg, text): (u64, Link, Translate, String) = (self.st.translation.id, self.link.clone(), self.st.cfg.translate.clone(), self.st.translation.text.clone());
-        util::thread("translate", move || link.send(Msg::Translation(id, turn(&text, &cfg))));
+        util::thread("translate", move || link.send(Msg::Translation(id, turn(&text, "", code(&cfg), cfg.by))));
     }
     pub fn translated(&mut self, id: u64, s: Step) {
         let t = &mut self.st.translation;
@@ -176,41 +183,109 @@ impl App {
             Step::Dropped => return,
             Step::Reading => (t.text, t.result, t.stage) = (String::new(), String::new(), Translating::Reading),
             Step::Text(x) => (t.text, t.result, t.stage) = (x, String::new(), Translating::Asking),
-            Step::Done(x) => (t.result, t.stage) = (x, Translating::Done),
+            Step::Done(x, from) => {
+                (t.result, t.stage) = (x, Translating::Done);
+                let to = translate::answer_in(&from, code(&self.st.cfg.translate));
+                self.reply_to(&to);
+            }
             Step::Failed(x) => (t.result, t.stage) = (x, Translating::Failed),
+        }
+        if first {
+            // Somebody else may be asking now.
+            let id = self.st.translation.reply.id + 1;
+            self.st.translation.reply = Reply { id, ..Default::default() };
+            self.st.drafts.insert(Field::Reply, TextBox::default());
         }
         self.dirty |= topic::VIEW;
         if first && self.panel() != Some(&What::Translation) {
             self.open(What::Translation, None, None);
         }
     }
-}
 
-/// What the services call a language.
-fn code(c: &str) -> &str {
-    match c {
-        "pt" => "pt-BR",
-        "zh-cn" => "zh-CN",
-        "zh-tw" => "zh-TW",
-        c => c,
+    // Answering.
+
+    fn reply_to(&mut self, tag: &str) {
+        let r = &mut self.st.translation.reply;
+        if r.to != tag {
+            (r.to, r.name) = (tag.into(), tongue(tag));
+            (r.of, r.result, r.stage) = (String::new(), String::new(), Translating::Rest);
+        }
+        self.dirty |= topic::VIEW;
+    }
+    /// Enter: the first translates, the next one puts it where it belongs.
+    pub fn reply(&mut self) {
+        if self.st.reply_ready() {
+            self.paste_reply();
+        } else {
+            self.reply_now();
+        }
+    }
+    fn reply_now(&mut self) {
+        let text = self.st.draft(Field::Reply).trim().to_string();
+        let r = &mut self.st.translation.reply;
+        if text.is_empty() || r.to.is_empty() || r.stage == Translating::Asking && r.of == text {
+            return;
+        }
+        r.id += 1;
+        (r.of, r.result, r.stage) = (text.clone(), String::new(), Translating::Asking);
+        let (id, to, link, cfg) = (r.id, r.to.clone(), self.link.clone(), self.st.cfg.translate.clone());
+        self.dirty |= topic::VIEW;
+        if !self.run.hands_off {
+            util::thread("reply", move || link.send(Msg::Reply(id, turn(&text, code(&cfg), &to, cfg.by))));
+        }
+    }
+    pub fn replied(&mut self, id: u64, s: Step) {
+        let r = &mut self.st.translation.reply;
+        if r.id != id {
+            return;
+        }
+        match s {
+            Step::Done(x, _) => (r.result, r.stage) = (x, Translating::Done),
+            Step::Failed(x) => (r.result, r.stage) = (x, Translating::Failed),
+            _ => {}
+        }
+        self.dirty |= topic::VIEW;
+    }
+    /// It is only put there; sending it stays with the user.
+    fn paste_reply(&mut self) {
+        let text = self.st.translation.reply.result.clone();
+        if self.st.reply_ready() && !self.paste_there(&StashKind::Text(text.clone())) && self.copy(&text) {
+            self.close(true);
+            self.say(tr("Copied"), tr("Ctrl+V puts it where you want it"));
+        }
     }
 }
-fn turn(text: &str, cfg: &Translate) -> Step {
-    let to = cfg.target();
-    if cfg.by == By::Claude {
-        return match crate::claude::translate(text, to.name()) {
-            Ok(t) => Step::Done(t),
+
+/// What people call a language.
+fn tongue(tag: &str) -> String {
+    translate::known(tag).map(|l| l.name().to_string()).or_else(|| util::language_called(tag)).unwrap_or_else(|| tag.to_string())
+}
+/// The language of the user, as the services call it.
+fn code(cfg: &Translate) -> &'static str {
+    translate::tag(cfg.target().code)
+}
+/// `from` is empty if it is not known.
+fn turn(text: &str, from: &str, to: &str, by: By) -> Step {
+    if by == By::Claude {
+        return match crate::claude::translate(text, &format!("{} ({to})", tongue(to))) {
+            Ok((from, t)) => Step::Done(t, from),
             Err(e) => Step::Failed(e),
         };
     }
-    let mut out = String::new();
+    let (mut out, mut was) = (String::new(), String::new());
     for (part, after) in translate::parts(text) {
-        match web::get(&translate::address(&part, code(to.code))).map(|t| translate::answer(&t)) {
-            Ok(Answer::Text(t)) => out = out + &t + after,
+        match web::get(&translate::address(&part, from, to)).map(|t| translate::answer(&t)) {
+            Ok(Answer::Text(t, language)) => {
+                out = out + &t + after;
+                // The first words may be a name.
+                if was.is_empty() || part.len() > 40 {
+                    was = language;
+                }
+            }
             Ok(Answer::Enough) => return Step::Failed(tr("The free translations of today are used up. Claude can do it too; choose it in the settings").into()),
             Ok(Answer::Failed) => return Step::Failed(tr("The translator had no answer").into()),
             Err(_) => return Step::Failed(tr("The translator cannot be reached").into()),
         }
     }
-    Step::Done(out.trim().to_string())
+    Step::Done(out.trim().to_string(), was)
 }

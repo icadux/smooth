@@ -502,6 +502,7 @@ fn rows(l: &mut List, p: Page) {
             l.select(tr("Translate to"), "", label, widest, Menu::TranslateTo);
             l.pick(tr("Translated by"), tr("MyMemory is free; Claude uses your plan"), picks!(t.by, translate.by; "MyMemory" => By::MyMemory, "Claude" => By::Claude));
             l.toggle(tr("Show the original too"), "", t.original, |c| c.translate.original ^= true);
+            l.toggle(tr("Answer beside it"), tr("You write in your language and it comes out in that of the other person"), t.reply, |c| c.translate.reply ^= true);
             l.note(tr("Windows reads the letters on this PC; the picture never leaves it. Only the text goes to the translator you chose, so do not use it on secrets."));
             l.button(tr("Other alphabets"), tr("Japanese, Russian and others need their language in Windows"), tr("Open"), Act::Url("ms-settings:regionlanguage".into()));
         }

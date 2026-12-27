@@ -280,6 +280,12 @@ pub fn foreground(w: HWND) {
     }
 }
 
+/// What Windows calls a language, such as `ar-SA`.
+pub fn language_called(tag: &str) -> Option<String> {
+    let l = windows::Globalization::Language::CreateLanguage(&windows::core::HSTRING::from(tag)).ok()?;
+    Some(l.DisplayName().ok()?.to_string()).filter(|n| !n.is_empty())
+}
+
 pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     let r = std::thread::Builder::new().name(name.into()).stack_size(512 * 1024).spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);

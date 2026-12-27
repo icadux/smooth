@@ -120,7 +120,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
         }
         "profiles" | "profiles-icon" | "profiles-menu" | "layouts-menu" | "scenes-off" | "scenes-page" | "scenes-low" | "translate-page" | "translation" | "translation-busy" | "translation-long"
-        | "translation-failed" => {
+        | "translation-reply" | "translation-typed" | "translation-alone" | "translation-failed" => {
             if name == "scenes-off" {
                 return Some(vec![What::Settings(Page::Scenes)]);
             }
@@ -147,6 +147,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 "translation-long" => ("O time inimigo está plantando a spike, então é melhor voltar agora. ".repeat(24), Translating::Done),
                 _ => ("O time inimigo está plantando a spike, então é melhor voltar agora.".into(), Translating::Done),
             };
+            if t.stage == Translating::Done {
+                (t.reply.to, t.reply.name) = ("en".into(), "English".into());
+            }
+            if name == "translation-reply" {
+                let mine = "Fechou, eu vou te cobrir na volta";
+                (t.reply.of, t.reply.result, t.reply.stage) = (mine.into(), "Deal, I'll cover you on the way back".into(), Translating::Done);
+                st.drafts.insert(Field::Reply, smooth_core::edit::TextBox::new(mine));
+            } else if name == "translation-typed" {
+                st.drafts.insert(Field::Reply, smooth_core::edit::TextBox::new("Fechou, eu vou"));
+            }
+            st.cfg.translate.reply = name != "translation-alone";
             match name {
                 "profiles" | "profiles-icon" => {
                     st.cfg.bar.order.retain(|i| i.fixed() || matches!(i, Island::Profile | Island::Layouts | Island::Translate));

@@ -130,6 +130,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::ReplyTo => {
+            let now = smooth_core::translate::known(&st.translation.reply.to).map_or("", |l| l.code);
+            let line = |l: &'static smooth_core::i18n::Locale| i(if now == l.code { g::CHECK } else { NONE }, l.name(), Act::Scene(Scene::ReplyIn(smooth_core::translate::tag(l.code))));
+            smooth_core::i18n::locales().iter().map(line).collect()
+        }
         Menu::Profiles => {
             let p = &st.cfg.profiles;
             let mut v: Vec<_> = p.list.iter().enumerate().map(|(k, x)| i(if k == p.now { g::CHECK } else { NONE }, &x.name, Act::Scene(Scene::Use(k)))).collect();

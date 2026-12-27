@@ -38,6 +38,7 @@ pub enum Msg {
     /// They are in their places, but for these.
     Arranged(Vec<String>),
     Translation(u64, crate::scenes::Step),
+    Reply(u64, crate::scenes::Step),
     Notes(os::notify::Event),
     Tray(os::tray::Event),
     Windows(os::wins::Change),

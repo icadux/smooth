@@ -23,6 +23,8 @@ those who use Smooth: what they will notice, in plain words.
   and starts those that are missing, folders included. Settings → Profiles and windows.
 - Translate what is on the screen: the text you marked, or whatever you draw a frame around, pictures and games included. A button on
   the bar or Win+Shift+T, once you turn it on under Settings → Translation. MyMemory translates for free, or Claude with your plan.
+- Beside a translation you can answer: write in your language, press Enter to get it in theirs, and Enter again to put it into the chat
+  you came from. It is never sent for you.
 
 ### Better
 

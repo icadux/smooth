@@ -66,6 +66,7 @@ permission, and a click opens that thread. Off until you switch it on under *Not
 **Window layouts** bring programs and folders back to their places with one click, and start those that are not running.
 
 **Translate** the text you marked, or whatever is inside a frame you draw on the screen. Windows reads the letters on your computer.
+Write your answer beside it, and it comes out in the language of the other person, ready to be pasted.
 
 **The batteries of headset, keyboard and mouse** can stand on the bar as small rings: many headsets with a USB receiver of their own, the mice and
 keyboards of Logitech, and what is connected over Bluetooth.

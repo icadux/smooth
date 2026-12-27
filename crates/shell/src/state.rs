@@ -80,6 +80,19 @@ pub struct Translation {
     pub text: String,
     /// In the other language, or what went wrong.
     pub result: String,
+    pub reply: Reply,
+}
+/// What the user writes back.
+#[derive(Clone, Debug, Default)]
+pub struct Reply {
+    pub id: u64,
+    /// The language of the other one, for the services and for people. Empty until it is known.
+    pub to: String,
+    pub name: String,
+    pub stage: Translating,
+    /// What was translated; the field may say something else by now.
+    pub of: String,
+    pub result: String,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Translating {
@@ -107,6 +120,10 @@ pub enum Scene {
     Translate {
         ask: bool,
     },
+    /// Answer in this language after all.
+    ReplyIn(&'static str),
+    /// Put the answer where the user was typing.
+    PasteReply,
 }
 
 /// The conversations with Claude.
@@ -187,6 +204,8 @@ pub enum Menu {
     Language,
     /// The languages to translate to.
     TranslateTo,
+    /// The languages to answer in.
+    ReplyTo,
     Profiles,
     /// Which profile belongs to game mode.
     GameProfile,
@@ -252,6 +271,8 @@ pub enum Field {
     /// The names of a profile and of a layout.
     Profile(u8),
     Layout(u8),
+    /// An answer in the own language.
+    Reply,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -628,6 +649,11 @@ pub struct State {
 }
 
 impl State {
+    /// The answer is there, and belongs to what the field says.
+    pub fn reply_ready(&self) -> bool {
+        let r = &self.translation.reply;
+        r.stage == Translating::Done && r.of == self.draft(Field::Reply).trim()
+    }
     /// Everything wireless, the headset first.
     pub fn powered(&self) -> Vec<Powered> {
         let head = self.headset.iter().map(|h| Powered { kind: os::gear::Kind::Headset, name: h.name.clone(), on: h.on, battery: h.battery, charging: h.charging });

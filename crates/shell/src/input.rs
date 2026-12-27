@@ -734,6 +734,7 @@ impl App {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
             What::Chat => Some(Field::Chat),
+            What::Translation if self.st.cfg.translate.reply => Some(Field::Reply),
             _ => None,
         }
     }
@@ -866,6 +867,7 @@ impl App {
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
+            Field::Reply => self.dirty |= topic::VIEW,
             Field::Colour => {
                 if let Some(c) = smooth_core::color::Color::typed(self.st.draft(Field::Colour)) {
                     self.own_colour(c, c.hsl());

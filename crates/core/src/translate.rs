@@ -21,10 +21,12 @@ pub struct Translate {
     /// Text that is marked already is taken without asking where.
     pub marked: bool,
     pub original: bool,
+    /// A place to answer in the language of the other one.
+    pub reply: bool,
 }
 impl Default for Translate {
     fn default() -> Self {
-        Self { to: String::new(), by: By::MyMemory, key: false, marked: true, original: true }
+        Self { to: String::new(), by: By::MyMemory, key: false, marked: true, original: true, reply: true }
     }
 }
 impl Translate {
@@ -100,13 +102,49 @@ pub fn parts(text: &str) -> Vec<(String, &'static str)> {
     out
 }
 
-pub fn address(part: &str, to: &str) -> String {
-    format!("https://api.mymemory.translated.net/get?q={}&langpair=Autodetect%7C{}", crate::search::encode(part), crate::search::encode(to))
+/// What the services call a language of the interface.
+pub fn tag(code: &str) -> &str {
+    match code {
+        "pt" => "pt-BR",
+        "zh-cn" => "zh-CN",
+        "zh-tw" => "zh-TW",
+        c => c,
+    }
+}
+fn base(tag: &str) -> String {
+    tag.split(['-', '_']).next().unwrap_or(tag).to_lowercase()
+}
+/// The language of the interface that a service means.
+pub fn known(t: &str) -> Option<&'static crate::i18n::Locale> {
+    let all = crate::i18n::locales();
+    all.iter().find(|l| tag(l.code).eq_ignore_ascii_case(t)).or_else(|| all.iter().find(|l| base(l.code) == base(t)))
+}
+/// The language to answer in: that of the text, unless it is our own already.
+pub fn answer_in(from: &str, own: &str) -> String {
+    if !from.is_empty() && base(from) != base(own) {
+        return from.into();
+    }
+    if base(own) == "en" { "es" } else { "en" }.into()
+}
+/// Claude writes the language on a line of its own above the translation.
+pub fn named(answer: &str) -> (String, String) {
+    let is_tag = |s: &str| (2..=12).contains(&s.len()) && s.is_ascii() && (2..=3).contains(&base(s).len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    match answer.trim().split_once('\n') {
+        Some((first, rest)) if is_tag(first.trim()) && !rest.trim().is_empty() => (first.trim().into(), rest.trim().into()),
+        _ => (String::new(), answer.trim().into()),
+    }
+}
+
+/// `from` is empty if the service is to find out.
+pub fn address(part: &str, from: &str, to: &str) -> String {
+    let from = if from.is_empty() { "Autodetect" } else { from };
+    format!("https://api.mymemory.translated.net/get?q={}&langpair={}%7C{}", crate::search::encode(part), crate::search::encode(from), crate::search::encode(to))
 }
 /// The answer, or that there will be none today.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
-    Text(String),
+    /// With the language it was in, if that was asked.
+    Text(String, String),
     /// The free amount of a day is used up.
     Enough,
     Failed,
@@ -122,7 +160,7 @@ pub fn answer(json: &str) -> Answer {
     if status != Some(200) || text.is_empty() {
         return Answer::Failed;
     }
-    Answer::Text(plain(text))
+    Answer::Text(plain(text), v["responseData"]["detectedLanguage"].as_str().unwrap_or("").into())
 }
 /// Some of its sentences come from web pages.
 fn plain(s: &str) -> String {
@@ -158,10 +196,25 @@ mod tests {
     }
     #[test]
     fn answers_are_understood() {
-        assert_eq!(answer(r#"{"responseData":{"translatedText":"O tempo &quot;bom&quot;"},"quotaFinished":false,"responseStatus":200}"#), Answer::Text("O tempo \"bom\"".into()));
+        assert_eq!(
+            answer(r#"{"responseData":{"translatedText":"O tempo &quot;bom&quot;","detectedLanguage":"en"},"quotaFinished":false,"responseStatus":200}"#),
+            Answer::Text("O tempo \"bom\"".into(), "en".into())
+        );
         assert_eq!(answer(r#"{"responseData":{"translatedText":"MYMEMORY WARNING: YOU USED ALL"},"responseStatus":"429"}"#), Answer::Enough);
         assert_eq!(answer(r#"{"responseData":{"translatedText":""},"responseStatus":"403"}"#), Answer::Failed);
         assert_eq!(answer("<html>"), Answer::Failed);
-        assert_eq!(address("a b&c", "pt-BR"), "https://api.mymemory.translated.net/get?q=a%20b%26c&langpair=Autodetect%7Cpt-BR");
+        assert_eq!(address("a b&c", "", "pt-BR"), "https://api.mymemory.translated.net/get?q=a%20b%26c&langpair=Autodetect%7Cpt-BR");
+    }
+    #[test]
+    fn an_answer_goes_back_in_the_language_of_the_other_one() {
+        assert_eq!(answer_in("de", "pt-BR"), "de");
+        assert_eq!(answer_in("pt", "pt-BR"), "en");
+        assert_eq!(answer_in("", "en"), "es");
+        assert_eq!(known("zh-CN").unwrap().code, "zh-cn");
+        assert_eq!(known("en-GB").unwrap().code, "en");
+        assert!(known("ar-SA").is_none());
+        assert_eq!(named("en\nSee you\ntomorrow"), ("en".into(), "See you\ntomorrow".into()));
+        assert_eq!(named("Bom dia\nAna"), (String::new(), "Bom dia\nAna".into()));
+        assert_eq!(named("Oi"), (String::new(), "Oi".into()));
     }
 }

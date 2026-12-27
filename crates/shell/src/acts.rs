@@ -640,6 +640,7 @@ impl App {
         match f {
             Field::Search | Field::Filter | Field::Clips | Field::ChatFilter => {}
             Field::Chat => self.chat_send(),
+            Field::Reply => self.reply(),
             Field::ChatName => self.set_field(Some(Field::Chat)),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
