@@ -1,6 +1,8 @@
 //! Making room for a game: others get less of the processor, and the moving wallpaper rests. The game is never opened.
 use smooth_core::game::may_wait;
+use smooth_core::store;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
@@ -60,12 +62,14 @@ fn change(pid: u32, born: Option<u64>, from: PROCESS_CREATION_FLAGS, to: PROCESS
     with(pid, |p, b| unsafe { (born.is_none_or(|x| x == b) && GetPriorityClass(p) == from.0 && SetPriorityClass(p, to).is_ok()).then_some(b) }).flatten()
 }
 
-/// Those that were asked to wait.
-#[derive(Default)]
-pub struct Waiting(Vec<(u32, u64)>);
+/// Those that were asked to wait, each with the time it was started. They are written down as well, for whoever comes after a crash.
+pub struct Waiting {
+    all: Vec<(u32, u64)>,
+    note: PathBuf,
+}
 impl Waiting {
     /// All programs of this user that run at the usual priority go one step below it. They stay open and go on working.
-    pub fn start(game: u32, game_exe: &str, keep: &[String]) -> Waiting {
+    pub fn start(game: u32, game_exe: &str, keep: &[String], note: &Path) -> Waiting {
         let all = processes();
         let (us, game_exe) = (std::process::id(), game_exe.to_lowercase());
         let close = family(&all, game);
@@ -77,20 +81,36 @@ impl Waiting {
         let wait = |p: &&Process| {
             p.pid > 4 && p.pid != us && !close.contains(&p.pid) && session(p.pid) == ours && crate::util::process_path(p.pid).is_some_and(|e| may_wait(&e.to_lowercase(), &game_exe, keep))
         };
-        Waiting(all.iter().filter(wait).filter_map(|p| Some((p.pid, change(p.pid, None, NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS)?))).collect())
+        let usual = |pid| with(pid, |p, born| (unsafe { GetPriorityClass(p) } == NORMAL_PRIORITY_CLASS.0).then_some((pid, born))).flatten();
+        Waiting::ask(all.iter().filter(wait).filter_map(|p| usual(p.pid)).collect(), note)
+    }
+    /// The note comes first: a crash in between must not leave anybody behind.
+    fn ask(all: Vec<(u32, u64)>, note: &Path) -> Waiting {
+        let _ = store::save(note, &all);
+        let all = all.into_iter().filter(|(pid, born)| change(*pid, Some(*born), NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS).is_some()).collect();
+        Waiting { all, note: note.into() }
+    }
+    /// After a crash: whoever still waits goes back. Numbers may belong to others by now, so only those that are still the same count.
+    pub fn recover(note: &Path) {
+        if note.exists() {
+            let mut all: Vec<(u32, u64)> = store::load(note);
+            all.retain(|(pid, born)| with(*pid, |_, b| b == *born) == Some(true));
+            Waiting { all, note: note.into() }.end();
+        }
     }
     /// Back to where they were, with what they have started since: it began where they were.
     pub fn end(self) {
-        let first = self.0.iter().map(|p| p.1).max().unwrap_or(0);
+        let first = self.all.iter().map(|p| p.1).max().unwrap_or(0);
         let all = processes();
-        for (pid, born) in &self.0 {
+        for (pid, born) in &self.all {
             let _ = change(*pid, Some(*born), BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS);
         }
-        for p in all.iter().filter(|p| self.0.iter().any(|w| w.0 == p.parent) && !self.0.iter().any(|w| w.0 == p.pid)) {
+        for p in all.iter().filter(|p| self.all.iter().any(|w| w.0 == p.parent) && !self.all.iter().any(|w| w.0 == p.pid)) {
             if with(p.pid, |_, born| born > first) == Some(true) {
                 let _ = change(p.pid, None, BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS);
             }
         }
+        let _ = std::fs::remove_file(&self.note);
     }
 }
 
@@ -123,10 +143,22 @@ mod tests {
         let class = |pid| with(pid, |h, _| unsafe { GetPriorityClass(h) }).unwrap();
         let (pid, before) = (p.id(), class(p.id()));
         assert_eq!(before, NORMAL_PRIORITY_CLASS.0);
-        let w = Waiting(vec![(pid, change(pid, None, NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS).unwrap())]);
+        let born = with(pid, |_, b| b).unwrap();
+        let note = std::env::temp_dir().join(format!("smooth-waiting-{}.json", std::process::id()));
+        let w = Waiting::ask(vec![(pid, born)], &note);
         assert_eq!(class(pid), BELOW_NORMAL_PRIORITY_CLASS.0);
         w.end();
-        assert_eq!(class(pid), before);
+        assert_eq!((class(pid), note.exists()), (before, false));
+        // After a crash only the note is left.
+        drop(Waiting::ask(vec![(pid, born)], &note));
+        assert_eq!(class(pid), BELOW_NORMAL_PRIORITY_CLASS.0);
+        Waiting::recover(&note);
+        assert_eq!((class(pid), note.exists()), (before, false));
+        // Somebody else has the number now.
+        let _ = change(pid, None, NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS);
+        store::save(&note, &[(pid, born + 1)]).unwrap();
+        Waiting::recover(&note);
+        assert_eq!((class(pid), note.exists()), (BELOW_NORMAL_PRIORITY_CLASS.0, false));
         p.kill().unwrap();
         p.wait().unwrap();
     }

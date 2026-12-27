@@ -23,6 +23,15 @@ pub struct Mode {
     music: bool,
 }
 
+/// Which programs wait for the game.
+fn note() -> std::path::PathBuf {
+    crate::app::file("waiting.json")
+}
+/// A copy that crashed during a game may have left programs waiting.
+pub fn recover() {
+    game::Waiting::recover(&note());
+}
+
 impl App {
     pub fn game_mode(&mut self, on: bool, aloud: bool) {
         if self.st.game_mode == on {
@@ -108,7 +117,7 @@ impl App {
                         w.end();
                     }
                     if !c.over {
-                        c.waiting = Some(game::Waiting::start(p, &util::process_path(p).unwrap_or_default(), &keep));
+                        c.waiting = Some(game::Waiting::start(p, &util::process_path(p).unwrap_or_default(), &keep, &note()));
                     }
                 });
             }

@@ -24,6 +24,7 @@ What this fork adds to 0.6.0.
 ### Better
 
 - This version keeps its settings in a folder of its own, and takes over those of Smooth when it starts for the first time.
+- If Smooth crashes in game mode, the other programs get their usual priority back.
 
 ## 0.6.0
 
