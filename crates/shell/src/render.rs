@@ -95,6 +95,70 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.drafts.insert(Field::Colour, smooth_core::edit::TextBox::new(&c.hex()));
             What::Settings(page("look")?)
         }
+        "gear" | "gear-numbers" | "gear-lowest" | "gear-one" | "gear-none" | "gear-off" | "gear-panel" | "gear-page" => {
+            use os::gear::{Gear, Kind};
+            if name != "gear-none" {
+                st.headset = Some(os::headset::State { name: "Astro A50".into(), on: name != "gear-off", battery: (name != "gear-off").then_some(71), charging: name == "gear-panel" });
+            }
+            if !["gear-one", "gear-none"].contains(&name) {
+                st.gear = vec![
+                    Gear { kind: Kind::Keyboard, name: "G915 TKL".into(), battery: 91, charging: false },
+                    Gear { kind: Kind::Mouse, name: "PRO X SUPERLIGHT 2".into(), battery: 12, charging: false },
+                ];
+            }
+            st.cfg.gear.shows = match name {
+                "gear-numbers" => smooth_core::config::GearShows::Numbers,
+                "gear-lowest" => smooth_core::config::GearShows::Lowest,
+                _ => smooth_core::config::GearShows::Rings,
+            };
+            st.cfg.bar.order.retain(|i| i.fixed() || matches!(i, Island::Sound));
+            st.cfg.bar.order.push(Island::Gear);
+            match name {
+                "gear-panel" => What::Gear,
+                "gear-page" => What::Settings(Page::Bar),
+                _ => return Some(vec![]),
+            }
+        }
+        "profiles" | "profiles-icon" | "profiles-menu" | "layouts-menu" | "scenes-off" | "scenes-page" | "scenes-low" | "translate-page" | "translation" | "translation-busy" | "translation-long"
+        | "translation-failed" => {
+            if name == "scenes-off" {
+                return Some(vec![What::Settings(Page::Scenes)]);
+            }
+            for i in [Island::Profile, Island::Layouts, Island::Translate].into_iter().filter(|i| *i != Island::Profile || name != "scenes-low") {
+                st.cfg.toggle_island(i);
+            }
+            st.cfg.profiles.name = name != "profiles-icon";
+            let place = |name: &str, folder: &str| smooth_core::layouts::Place { name: name.into(), folder: folder.into(), title: name.into(), ..Default::default() };
+            for name in ["Editing", "Messages"] {
+                st.cfg.layouts.list.push(smooth_core::layouts::Layout { name: name.into(), places: vec![place("Premiere Pro", ""), place("Explorer", r"D:\Clients\Bakery"), place("WhatsApp", "")] });
+            }
+            st.layout_open = Some(0);
+            for (i, p) in st.cfg.profiles.list.iter().enumerate() {
+                st.drafts.insert(Field::Profile(i as u8), smooth_core::edit::TextBox::new(&p.name));
+            }
+            for (i, l) in st.cfg.layouts.list.iter().enumerate() {
+                st.drafts.insert(Field::Layout(i as u8), smooth_core::edit::TextBox::new(&l.name));
+            }
+            let t = &mut st.translation;
+            t.text = "The enemy team is planting the spike, so we should go back now.".into();
+            (t.result, t.stage) = match name {
+                "translation-busy" => (String::new(), Translating::Asking),
+                "translation-failed" => (tr("The translator cannot be reached").into(), Translating::Failed),
+                "translation-long" => ("O time inimigo está plantando a spike, então é melhor voltar agora. ".repeat(24), Translating::Done),
+                _ => ("O time inimigo está plantando a spike, então é melhor voltar agora.".into(), Translating::Done),
+            };
+            match name {
+                "profiles" | "profiles-icon" => {
+                    st.cfg.bar.order.retain(|i| i.fixed() || matches!(i, Island::Profile | Island::Layouts | Island::Translate));
+                    return Some(vec![]);
+                }
+                "profiles-menu" => What::Menu(Menu::Profiles),
+                "layouts-menu" => What::Menu(Menu::Layouts),
+                "scenes-page" | "scenes-low" => What::Settings(Page::Scenes),
+                "translate-page" => What::Settings(Page::Translate),
+                _ => What::Translation,
+            }
+        }
         "bar-speakers" => {
             st.sound.device = "b".into();
             return Some(vec![]);

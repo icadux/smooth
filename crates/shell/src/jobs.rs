@@ -31,6 +31,13 @@ pub enum Msg {
     Screens(Vec<os::power::Screen>),
     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
     InUse(os::privacy::InUse),
+    Headset(Option<os::headset::State>),
+    Gear(Vec<os::gear::Gear>),
+    /// Where the windows are, for a new layout or an old one.
+    Places(Option<usize>, Vec<smooth_core::layouts::Place>),
+    /// They are in their places, but for these.
+    Arranged(Vec<String>),
+    Translation(u64, crate::scenes::Step),
     Notes(os::notify::Event),
     Tray(os::tray::Event),
     Windows(os::wins::Change),

@@ -7,6 +7,7 @@ use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{plural, tr};
 use smooth_core::release::Version;
+use smooth_core::translate::By;
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -26,6 +27,8 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
+        Page::Scenes => (g::LAYERS, tr("Profiles and windows")),
+        Page::Translate => (g::TRANSLATE, tr("Translation")),
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
@@ -139,7 +142,7 @@ impl List<'_, '_, '_> {
     }
     /// A choice among many, which opens as a menu under the pointer.
     fn select(&mut self, title: &str, sub: &str, label: &str, widest: f32, menu: Menu) {
-        let w = (widest + 52.0).min((self.a.w - 2.0 * ROW_PAD) * 0.5);
+        let w = (widest + 68.0).min((self.a.w - 2.0 * ROW_PAD) * 0.5);
         let Some(q) = self.row(title, sub, w) else { return };
         let r = rect(q.right() - w, q.cy() - 16.0, w, 32.0);
         self.ui.p.icon(g::DOWN, rect(r.right() - 30.0, r.y, 20.0, r.h), 12.0, self.ui.c.dim);
@@ -159,6 +162,20 @@ impl List<'_, '_, '_> {
             if let Some(s) = self.ui.out.spots.last_mut() {
                 s.detail = title.into();
             }
+        }
+    }
+    /// A name to change, with buttons beside it.
+    fn named(&mut self, title: &str, sub: &str, f: Field, hint: &str, more: &[(char, &str, Act)]) {
+        const B: f32 = 38.0;
+        let w = 190.0 + B * more.len() as f32;
+        let Some(mut q) = self.row(title, sub, w) else { return };
+        for (glyph, label, act) in more.iter().rev() {
+            self.ui.icon_button(q.cut_right(B).center(32.0, 32.0), *glyph, &format!("{title}: {label}"), act.clone()).tip = Some(label.to_string());
+        }
+        q.cut_right(6.0);
+        self.ui.field(rect(q.right() - 184.0, q.cy() - 17.0, 184.0, 34.0), f, hint, None, 13.0);
+        if let Some(s) = self.ui.out.spots.last_mut() {
+            s.detail = title.into();
         }
     }
     fn note(&mut self, s: &str) {
@@ -194,6 +211,10 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::Gear => tr("Batteries of what is wireless"),
+        Island::Profile => tr("Profile of the bar"),
+        Island::Layouts => tr("Window layouts"),
+        Island::Translate => tr("Translate"),
     }
 }
 
@@ -272,7 +293,7 @@ fn rows(l: &mut List, p: Page) {
             });
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
-                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| c.toggle_island(i))));
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
@@ -280,6 +301,22 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.order.contains(&Island::Sound) {
                 l.toggle(tr("Name of the output"), tr("Next to its icon on the bar"), cfg.bar.sound_name, |c| c.bar.sound_name ^= true);
                 l.button(tr("Outputs to switch between"), "", tr("Choose"), Act::Open(What::Quick(Quick::Sound)));
+            }
+            if cfg.bar.order.contains(&Island::Gear) {
+                l.pick(
+                    tr("Batteries on the bar"),
+                    tr("A click shows all of them"),
+                    picks!(cfg.gear.shows, gear.shows; tr("Rings") => GearShows::Rings, tr("With numbers") => GearShows::Numbers, tr("The lowest") => GearShows::Lowest),
+                );
+                let mut names: Vec<String> = st.powered().into_iter().map(|p| p.name).collect();
+                names.extend(cfg.gear.hidden.iter().filter(|h| !names.contains(h)).cloned().collect::<Vec<_>>());
+                for name in names {
+                    let n = name.clone();
+                    let flip = move |c: &mut Config| if c.gear.hidden.contains(&n) { c.gear.hidden.retain(|x| *x != n) } else { c.gear.hidden.push(n.clone()) };
+                    l.switch(&name, tr("Its battery on the bar"), !cfg.gear.hidden.contains(&name), Act::Set(Rc::new(flip)));
+                }
+                l.toggle(tr("Tell me when a battery runs low"), "", cfg.gear.warn, |c| c.gear.warn ^= true);
+                l.pick(tr("A battery is low at"), "", picks!(cfg.gear.low, gear.low; "10%" => 10, "15%" => 15, "20%" => 20, "30%" => 30));
             }
             if cfg.bar.order.contains(&Island::Games) {
                 l.pick(
@@ -367,6 +404,7 @@ fn rows(l: &mut List, p: Page) {
                 cfg.general.clips_key,
                 |c| c.general.clips_key ^= true,
             );
+            l.toggle("Win+Shift+T", tr("Translate what is on the screen"), cfg.translate.key, |c| c.translate.key ^= true);
             l.section(tr("All shortcuts"));
             for (k, t) in [
                 ("Win", tr("Start and search")),
@@ -377,6 +415,7 @@ fn rows(l: &mut List, p: Page) {
                 ("Win + B", tr("Apps in the background")),
                 ("Win + V", tr("What you copied")),
                 ("Win + Ctrl + V", tr("Sound")),
+                ("Win + Shift + T", tr("Translate what is on the screen")),
                 ("Alt + Tab", tr("Switch windows")),
                 ("Ctrl + ↵", tr("Open a result as administrator")),
                 ("Esc", tr("Close")),
@@ -389,6 +428,82 @@ fn rows(l: &mut List, p: Page) {
                 }
             }
             l.note(tr("While a window that runs as administrator is in front, Windows keeps these keys to itself."));
+        }
+        Page::Scenes => {
+            let p = &cfg.profiles;
+            let on = cfg.bar.order.contains(&Island::Profile);
+            l.section(tr("Profiles of the bar"));
+            l.toggle(tr("Several bars"), tr("One for work and one for games, each with its own islands and apps"), on, |c| c.toggle_island(Island::Profile));
+            if on {
+                for (i, x) in p.list.iter().enumerate() {
+                    let title = format!("{} {}", tr("Profile"), i + 1);
+                    let sub = match (i == p.now, p.game == Some(i)) {
+                        (true, true) => format!("{} · {}", tr("In use"), tr("Game mode")),
+                        (true, false) => tr("In use").into(),
+                        (false, true) => tr("Game mode").into(),
+                        _ => String::new(),
+                    };
+                    let mut more = vec![];
+                    if i != p.now {
+                        more.push((g::CHECK, tr("Use"), Act::Scene(Scene::Use(i))));
+                    }
+                    if p.list.len() > 1 {
+                        more.push((g::DELETE, tr("Remove"), Act::Scene(Scene::RemoveProfile(i))));
+                    }
+                    l.named(&title, &sub, Field::Profile(i as u8), &x.name, &more);
+                }
+                if p.list.len() < crate::scenes::MOST {
+                    l.button(tr("Add a profile"), tr("It starts as a copy of the bar as it is now"), tr("Add"), Act::Scene(Scene::AddProfile));
+                }
+                l.note(tr("Whatever you change about the bar belongs to the profile in use."));
+                let name = |i: Option<usize>| i.and_then(|i| p.list.get(i)).map_or(tr("Stay as it is"), |x| x.name.as_str());
+                let widest = (0..p.list.len()).map(Some).chain([None]).map(|i| l.ui.p.measure(name(i), 13.0, 600)).fold(0.0, f32::max);
+                l.select(tr("When game mode begins"), tr("It goes back when game mode ends"), name(p.game), widest, Menu::GameProfile);
+                l.toggle(tr("Change with the wheel"), tr("Turn it over the island"), p.wheel, |c| c.profiles.wheel ^= true);
+                l.toggle(tr("Name on the bar"), "", p.name, |c| c.profiles.name ^= true);
+                l.toggle(tr("Colours belong to the profile"), tr("Theme, glass, accent and font too"), p.look, |c| c.profiles.look ^= true);
+            }
+            l.section(tr("Window layouts"));
+            l.toggle(tr("Button on the bar"), tr("One click opens your programs, each in its place"), cfg.bar.order.contains(&Island::Layouts), |c| c.toggle_island(Island::Layouts));
+            for (i, x) in cfg.layouts.list.iter().enumerate() {
+                let names: Vec<&str> = x.places.iter().map(|p| p.name.as_str()).collect();
+                let more = [
+                    (g::PLAY, tr("Put the windows there"), Act::Scene(Scene::Arrange(i))),
+                    (g::REFRESH, tr("Save again as the windows are now"), Act::Scene(Scene::Save(Some(i)))),
+                    (if st.layout_open == Some(i) { g::UP } else { g::DOWN }, tr("What is in it"), Act::Scene(Scene::Places(i))),
+                    (g::DELETE, tr("Remove"), Act::Scene(Scene::RemoveLayout(i))),
+                ];
+                l.named(&format!("{} {}", tr("Layout"), i + 1), &names.join(", "), Field::Layout(i as u8), &x.name, &more);
+                for (k, p) in x.places.iter().enumerate().filter(|_| st.layout_open == Some(i)) {
+                    let sub = if p.folder.is_empty() { &p.title } else { &p.folder };
+                    let gone = Act::Set(Rc::new(move |c: &mut Config| {
+                        if let Some(l) = c.layouts.list.get_mut(i).filter(|l| k < l.places.len()) {
+                            l.places.remove(k);
+                        }
+                    }));
+                    l.button(&format!("    {}", p.name), &format!("      {sub}"), tr("Remove"), gone);
+                }
+            }
+            if cfg.layouts.list.len() < crate::scenes::MOST {
+                l.button(tr("New layout"), tr("Open the programs, put them where you want them, then save"), tr("Save"), Act::Scene(Scene::Save(None)));
+            }
+            l.toggle(tr("Minimise everything else"), tr("Windows that are not in the layout"), cfg.layouts.alone, |c| c.layouts.alone ^= true);
+            l.note(tr("A layout can also be found by its name in Start. Programs that run as administrator cannot be moved."));
+        }
+        Page::Translate => {
+            let t = &cfg.translate;
+            l.section(tr("Translate what is on the screen"));
+            l.toggle(tr("Button on the bar"), "", cfg.bar.order.contains(&Island::Translate), |c| c.toggle_island(Island::Translate));
+            l.toggle(tr("Shortcut"), "Win + Shift + T", t.key, |c| c.translate.key ^= true);
+            l.toggle(tr("Take the marked text"), tr("If a program has some; otherwise you draw around the text"), t.marked, |c| c.translate.marked ^= true);
+            l.section(tr("The translation"));
+            let label = smooth_core::i18n::find(&t.to).map_or(tr("The language of Smooth"), |x| x.name());
+            let widest = smooth_core::i18n::locales().iter().map(|x| x.name()).chain([tr("The language of Smooth")]).map(|n| l.ui.p.measure(n, 13.0, 600)).fold(0.0, f32::max);
+            l.select(tr("Translate to"), "", label, widest, Menu::TranslateTo);
+            l.pick(tr("Translated by"), tr("MyMemory is free; Claude uses your plan"), picks!(t.by, translate.by; "MyMemory" => By::MyMemory, "Claude" => By::Claude));
+            l.toggle(tr("Show the original too"), "", t.original, |c| c.translate.original ^= true);
+            l.note(tr("Windows reads the letters on this PC; the picture never leaves it. Only the text goes to the translator you chose, so do not use it on secrets."));
+            l.button(tr("Other alphabets"), tr("Japanese, Russian and others need their language in Windows"), tr("Open"), Act::Url("ms-settings:regionlanguage".into()));
         }
         Page::Ai => {
             l.section(tr("Where the numbers come from"));
@@ -501,6 +616,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
+            l.note(tr("Text you translate goes to MyMemory or to Claude, whichever you chose, and only when you ask for it."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {

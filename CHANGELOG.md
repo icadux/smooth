@@ -13,6 +13,16 @@ those who use Smooth: what they will notice, in plain words.
   it, with how long you played. It finds those of Steam, Epic, Riot, Xbox, GOG, Ubisoft and Google Play Games. Turn on "Games" under
   Settings → Bar → Islands, choose which ones are in it, add others as files, and right-click one to give it another cover.
   "Side by side" puts each game on the bar like an app instead.
+- The batteries of your wireless headset, keyboard and mouse on the bar, as small rings close together, with numbers, or only the one that
+  runs out first. A click lists them all, and there is a word when one runs low. It reads many headsets of Logitech, SteelSeries,
+  Corsair, HyperX and Astro and the mice and keyboards of Logitech through their own USB receiver, and others over Bluetooth. Turn on
+  "Batteries of what is wireless" under Settings → Bar → Islands.
+- Several bars: one for work and one for games, each with its own islands and apps. Turn the wheel over the island to change, and let
+  game mode do it for you. Settings → Profiles and windows.
+- Window layouts: put your programs where you want them, save that, and from then on one click brings them all back to their places
+  and starts those that are missing, folders included. Settings → Profiles and windows.
+- Translate what is on the screen: the text you marked, or whatever you draw a frame around, pictures and games included. A button on
+  the bar or Win+Shift+T, once you turn it on under Settings → Translation. MyMemory translates for free, or Claude with your plan.
 
 ### Better
 

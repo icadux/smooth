@@ -5,6 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
+use smooth_core::config::GearShows;
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
@@ -78,8 +79,9 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
-            Island::ShowDesktop | Island::Games => Some(s.label.clone()),
-            Island::Sound => Some(s.detail.clone()),
+            Island::ShowDesktop | Island::Games | Island::Layouts | Island::Translate => Some(s.label.clone()),
+            Island::Profile => Some(format!("{}: {}", s.label, s.detail)),
+            Island::Sound | Island::Gear => Some(s.detail.clone()),
             _ => None,
         };
     }
@@ -104,9 +106,34 @@ fn detail(st: &State, i: Island) -> String {
             let seen = on_bar(st).map(|(p, _)| p.seen).max().map(|t| format!(" · {}", tr("{} ago").replace("{}", &span((utc(st) - t).max(0))))).unwrap_or_default();
             what + &all.join(", ") + &seen
         }
+        Island::Gear => gear(st),
+        Island::Profile => profile(st).into(),
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Sound => output(st).map_or(tr("No output").into(), |d| format!("{}, {}", d.name, if st.sound.muted { tr("Muted").to_string() } else { percent(st.sound.volume) })),
         _ => String::new(),
+    }
+}
+
+fn profile(st: &State) -> &str {
+    st.cfg.profiles.list.get(st.cfg.profiles.now).map_or("", |p| p.name.as_str())
+}
+/// Those on the bar.
+fn powered(st: &State) -> Vec<Powered> {
+    let mut v = st.powered();
+    v.retain(|p| !st.cfg.gear.hidden.contains(&p.name));
+    if st.cfg.gear.shows == GearShows::Lowest {
+        let first = v.iter().filter(|p| p.on && !p.charging).min_by_key(|p| p.battery.unwrap_or(100)).or(v.first()).cloned();
+        v = first.into_iter().collect();
+    }
+    v
+}
+/// Every battery in words, also those that are not on the bar.
+fn gear(st: &State) -> String {
+    let all: Vec<String> = st.powered().iter().map(|p| format!("{}: {}", p.name, super::gear::words(p))).collect();
+    if all.is_empty() {
+        tr("Nothing wireless found").into()
+    } else {
+        all.join(" · ")
     }
 }
 
@@ -136,6 +163,10 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
+        Island::Gear => Some((tr("Batteries").into(), Act::Toggle(What::Gear))),
+        Island::Profile => Some((tr("Profile of the bar").into(), Act::Open(What::Menu(Menu::Profiles)))),
+        Island::Layouts => Some((tr("Window layouts").into(), Act::Open(What::Menu(Menu::Layouts)))),
+        Island::Translate => Some((tr("Translate").into(), Act::Scene(Scene::Translate { ask: false }))),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
         Island::Disk => w("Disks"),
@@ -351,6 +382,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 ui.p.icon(g::GAME, r, 17.0, if st.game_mode { c.on_accent } else { c.accent });
             });
         }
+        Island::Layouts => return f.add(H, |ui, r| ui.p.icon(g::LAYOUT, r, 16.0, c.text)),
+        Island::Translate => return f.add(H, |ui, r| ui.p.icon(g::TRANSLATE, r, 16.0, c.text)),
+        Island::Profile if !st.cfg.profiles.name => return f.add(H, |ui, r| ui.p.icon(g::LAYERS, r, 16.0, c.accent)),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
@@ -491,6 +525,36 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.icon(g::BOLT, 14.0, c.dim);
                 f.gap(7.0);
                 f.text(tr("AI limits"), 12.5, 400, c.dim);
+            }
+        }
+        Island::Profile => {
+            f.icon(g::LAYERS, 15.0, c.accent);
+            f.gap(7.0);
+            // As wide as the longest, so that turning through them does not move this.
+            let widest = st.cfg.profiles.list.iter().map(|p| p.name.as_str()).max_by(|a, b| f.sh.measure(a, 13.0, 600, None).0.total_cmp(&f.sh.measure(b, 13.0, 600, None).0)).unwrap_or("");
+            f.sized(profile(st), widest, 13.0, 600, c.text);
+        }
+        Island::Gear => {
+            let all = powered(st);
+            let numbers = all.len() == 1 || st.cfg.gear.shows == GearShows::Numbers;
+            if all.is_empty() {
+                f.x = 0.0;
+                return f.add(H, |ui, r| ui.p.icon(g::HEADPHONES, r, 15.0, c.dim));
+            }
+            for (i, p) in all.iter().enumerate() {
+                f.gap(if i == 0 {
+                    0.0
+                } else if numbers {
+                    12.0
+                } else {
+                    5.0
+                });
+                f.add(24.0, |ui, r| super::gear::ring(ui, r, p, 11.0));
+                if numbers {
+                    f.gap(6.0);
+                    let level = p.battery.filter(|_| p.on);
+                    f.sized(&level.map_or("–".into(), smooth_core::i18n::percent), "88%", 13.0, 600, if p.on { c.text } else { c.dim });
+                }
             }
         }
         Island::Sound => {

@@ -480,6 +480,11 @@ impl App {
                 self.own_colour(c, c.hsl());
             }
             Act::GameMode(on) => self.game_mode(on, true),
+            Act::Scene(s) => self.scene(s),
+            Act::TranslateSet(f) => {
+                self.set(|c| f(c));
+                self.translate_again();
+            }
             Act::GameSet(f) => {
                 self.set(|c| f(c));
                 self.game_again();
@@ -710,7 +715,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github | Field::Colour => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::Colour | Field::Profile(_) | Field::Layout(_) => self.set_field(None),
         }
     }
     /// Make this the accent. `hsl`: the same colour, with a hue even if it is grey.
@@ -730,6 +735,18 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            // Without a name it keeps the old one.
+            Field::Profile(_) | Field::Layout(_) if t.is_empty() => self.name_drafts(),
+            Field::Profile(i) => self.set(|c| {
+                if let Some(p) = c.profiles.list.get_mut(i as usize) {
+                    p.name = t;
+                }
+            }),
+            Field::Layout(i) => self.set(|c| {
+                if let Some(l) = c.layouts.list.get_mut(i as usize) {
+                    l.name = t;
+                }
+            }),
             Field::ChatName => self.chat_named(),
             // It took effect while it was typed; what is left of a half one goes.
             Field::Colour => {

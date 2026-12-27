@@ -55,6 +55,58 @@ pub enum What {
     Tray,
     /// The folder with the games.
     Games,
+    /// What the text on the screen means.
+    Translation,
+    /// Every battery.
+    Gear,
+}
+
+/// Something with a battery of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Powered {
+    pub kind: os::gear::Kind,
+    pub name: String,
+    pub on: bool,
+    pub battery: Option<u8>,
+    pub charging: bool,
+}
+
+/// What is known about a text from the screen.
+#[derive(Clone, Debug, Default)]
+pub struct Translation {
+    /// Answers to an older one are ignored.
+    pub id: u64,
+    pub stage: Translating,
+    pub text: String,
+    /// In the other language, or what went wrong.
+    pub result: String,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Translating {
+    #[default]
+    Rest,
+    Reading,
+    Asking,
+    Done,
+    Failed,
+}
+
+/// What is done with profiles, layouts and text on the screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Scene {
+    Use(usize),
+    AddProfile,
+    RemoveProfile(usize),
+    /// Put the windows of a layout in their places.
+    Arrange(usize),
+    /// Remember where they are, as a new one or in place of one.
+    Save(Option<usize>),
+    RemoveLayout(usize),
+    /// Show what is in one, in the settings.
+    Places(usize),
+    Translate {
+        ask: bool,
+    },
 }
 
 /// The conversations with Claude.
@@ -133,6 +185,12 @@ pub enum Menu {
     Power,
     /// The languages to choose from.
     Language,
+    /// The languages to translate to.
+    TranslateTo,
+    Profiles,
+    /// Which profile belongs to game mode.
+    GameProfile,
+    Layouts,
     Stash(u64),
     /// One in the folder.
     Game(String),
@@ -149,13 +207,16 @@ pub enum Page {
     Search,
     Alerts,
     Keys,
+    Scenes,
+    Translate,
     Ai,
     Feeds,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 13] =
+        [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Scenes, Page::Translate, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -188,6 +249,9 @@ pub enum Field {
     ChatName,
     /// The accent, as a code.
     Colour,
+    /// The names of a profile and of a layout.
+    Profile(u8),
+    Layout(u8),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -328,6 +392,9 @@ pub enum Act {
     /// Go this many seconds on, or back.
     Skip(f64),
     GameMode(bool),
+    Scene(Scene),
+    /// Change how it is translated, and do it again.
+    TranslateSet(Change),
     /// Pick one as a file.
     AddGame,
     /// Another picture for one, and the usual one again.
@@ -489,6 +556,10 @@ pub struct State {
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
+    /// The wireless headset, if there is one that can be asked.
+    pub headset: Option<os::headset::State>,
+    /// The keyboard, the mouse and the rest.
+    pub gear: Vec<os::gear::Gear>,
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
@@ -528,6 +599,9 @@ pub struct State {
     pub cache: Cache,
     pub game_mode: bool,
     pub talk: Talks,
+    pub translation: Translation,
+    /// The layout whose windows the settings list.
+    pub layout_open: Option<usize>,
     /// The accent that is being chosen, and its hue, strength and lightness: a grey has no hue of its own to go back to.
     pub own_colour: (String, (f32, f32, f32)),
 
@@ -554,6 +628,11 @@ pub struct State {
 }
 
 impl State {
+    /// Everything wireless, the headset first.
+    pub fn powered(&self) -> Vec<Powered> {
+        let head = self.headset.iter().map(|h| Powered { kind: os::gear::Kind::Headset, name: h.name.clone(), on: h.on, battery: h.battery, charging: h.charging });
+        head.chain(self.gear.iter().map(|g| Powered { kind: g.kind, name: g.name.clone(), on: true, battery: Some(g.battery), charging: g.charging })).collect()
+    }
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
@@ -589,6 +668,10 @@ impl State {
             mode: None,
             plans: vec![],
             in_use: Default::default(),
+            headset: None,
+            gear: vec![],
+            translation: Default::default(),
+            layout_open: None,
             stats: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),

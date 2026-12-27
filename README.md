@@ -61,6 +61,17 @@ this pace. The numbers come from what other programs keep on your computer: [T3 
 **Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
 permission, and a click opens that thread. Off until you switch it on under *Notifications*.
 
+**Several bars.** One for work and one for games, each with its own islands and apps. The wheel changes them, and so does game mode.
+
+**Window layouts** bring programs and folders back to their places with one click, and start those that are not running.
+
+**Translate** the text you marked, or whatever is inside a frame you draw on the screen. Windows reads the letters on your computer.
+
+**The batteries of headset, keyboard and mouse** can stand on the bar as small rings: many headsets with a USB receiver of their own, the mice and
+keyboards of Logitech, and what is connected over Bluetooth.
+
+These four are off until you switch them on in the settings.
+
 **Quick settings** hold Wi-Fi, Bluetooth, sound output, a volume for every app, brightness (external monitors too), power
 mode, colour picker, night light, and the icons other programs keep in the notification area.
 
@@ -169,6 +180,7 @@ Everything else talks to the network only once you switch it on or use it:
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
+| Translation | the text you ask it to translate, to [MyMemory](https://mymemory.translated.net), or to Anthropic through Claude Code if you choose Claude |
 | The chat with Claude | what you write there, to Anthropic, through Claude Code and with your plan |
 
 The chat gets no tools and sees none of your files. Its conversations are kept in `chats.json`, in the folder of the settings and not encrypted, and
@@ -225,6 +237,7 @@ The film and the banner above are code too: see [`film`](film).
 ## Licence
 
 The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
-MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
+MIT or Apache 2.0. How to ask headsets for their battery comes from [HeadsetControl](https://github.com/Sapd/HeadsetControl) and
+from the taskbar Solis, both under the GPL. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
 
 Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.

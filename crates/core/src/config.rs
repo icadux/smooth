@@ -109,6 +109,13 @@ pub enum Island {
     /// A folder with the games.
     Games,
     ShowDesktop,
+    /// How much is left in the wireless headset, keyboard and mouse.
+    Gear,
+    /// Which of several bars this is.
+    Profile,
+    /// Puts windows in their places.
+    Layouts,
+    Translate,
 }
 
 impl Island {
@@ -128,6 +135,10 @@ impl Island {
         Island::Tray,
         Island::Games,
         Island::ShowDesktop,
+        Island::Gear,
+        Island::Profile,
+        Island::Layouts,
+        Island::Translate,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -148,6 +159,10 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub gear: Gear,
+    pub profiles: crate::profiles::Profiles,
+    pub layouts: crate::layouts::Layouts,
+    pub translate: crate::translate::Translate,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -458,6 +473,33 @@ impl Default for Games {
         Self { step_aside: true, exes: vec![], quiet: true, hide_bar: true, wallpaper: true, priority: true, keep: vec![], music: false, music_volume: 0.4, auto: false }
     }
 }
+/// How the batteries of what is wireless stand on the bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GearShows {
+    /// A ring for each, close together. A single one has its number too.
+    #[default]
+    Rings,
+    Numbers,
+    /// Only the one that runs out first.
+    Lowest,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Gear {
+    pub shows: GearShows,
+    /// The names of those that are only in the panel.
+    pub hidden: Vec<String>,
+    /// Say so once when one runs low.
+    pub warn: bool,
+    /// In percent.
+    pub low: u8,
+}
+impl Default for Gear {
+    fn default() -> Self {
+        Self { shows: GearShows::Rings, hidden: vec![], warn: true, low: 20 }
+    }
+}
 impl Default for Feeds {
     fn default() -> Self {
         Self { github: String::new(), calendars: vec![], clipboard: true }
@@ -509,6 +551,10 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            gear: section(&t, "gear"),
+            profiles: section(&t, "profiles"),
+            layouts: section(&t, "layouts"),
+            translate: section(&t, "translate"),
         };
         c.repair();
         c
@@ -538,6 +584,8 @@ impl Config {
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         self.home.step_timer(0);
         self.bar.sound_pair.truncate(2);
+        self.repair_profiles();
+        self.gear.low = self.gear.low.clamp(5, 50);
         self.games.music_volume = if self.games.music_volume.is_finite() { self.games.music_volume.clamp(0.0, 1.0) } else { 0.4 };
     }
     pub fn load(path: &Path) -> Config {

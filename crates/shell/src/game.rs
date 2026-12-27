@@ -38,6 +38,7 @@ impl App {
             return;
         }
         self.st.game_mode = on;
+        self.set(|c| c.game_profile(on));
         self.dirty |= topic::VIEW;
         if on {
             self.mode.changed = Default::default();

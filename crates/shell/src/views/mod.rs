@@ -4,6 +4,7 @@ pub mod cache;
 pub mod chat;
 pub mod clips;
 pub mod games;
+mod gear;
 pub mod home;
 pub mod menu;
 pub mod player;
@@ -11,6 +12,7 @@ pub mod quick;
 pub mod settings;
 pub mod start;
 pub mod switcher;
+mod translation;
 pub mod update;
 pub mod welcome;
 pub mod widgets;
@@ -74,6 +76,8 @@ pub fn title(st: &State, w: &What) -> String {
         What::Player => tr("What is playing").into(),
         What::Tray => tr("In the background").into(),
         What::Games => tr("Games").into(),
+        What::Gear => tr("Batteries").into(),
+        What::Translation => tr("Translation").into(),
         What::Chat => tr("Conversation with Claude").into(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
     }
@@ -96,7 +100,10 @@ pub fn topics(w: &What) -> u32 {
         What::Cache => VIEW,
         What::Player => MEDIA | PLAYERS | SOUND | ICONS,
         What::Chat => VIEW | EDIT | CHAT,
-        What::Island(I::Sound) => SOUND,
+        What::Island(I::Sound | I::Gear) => SOUND,
+        What::Island(I::Profile | I::Layouts | I::Translate) => 0,
+        What::Translation => VIEW,
+        What::Gear => SOUND,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
@@ -185,6 +192,8 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Player => player::size(st),
         What::Tray => games::tray_size(st),
         What::Games => games::size(st, ctx),
+        What::Gear => gear::size(st),
+        What::Translation => translation::size(st, sh, ctx),
         What::Shot => clips::shot_size(st),
         What::Update => update::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
@@ -231,6 +240,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Player => player::draw(ui),
         What::Tray => games::draw_tray(ui),
         What::Games => games::draw(ui),
+        What::Gear => gear::draw(ui),
+        What::Translation => translation::draw(ui),
         What::Shot => clips::shot(ui),
         What::Update => update::draw(ui),
         What::Switcher => switcher::draw(ui),
@@ -259,6 +270,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Clips => clips::body(ui),
         What::Chat => chat::body(ui),
         What::Games => games::body(ui),
+        What::Translation => translation::body(ui),
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),
         What::Update => update::body(ui),

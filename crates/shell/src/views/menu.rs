@@ -119,6 +119,41 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::TranslateTo => {
+            let now = st.cfg.translate.to.as_str();
+            let line = |code: &str, label: &str| {
+                let chosen = code.to_string();
+                let act = Act::TranslateSet(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.translate.to = chosen.clone()));
+                i(if now == code { g::CHECK } else { NONE }, label, act)
+            };
+            let mut v = vec![line("", tr("The language of Smooth"))];
+            v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
+            v
+        }
+        Menu::Profiles => {
+            let p = &st.cfg.profiles;
+            let mut v: Vec<_> = p.list.iter().enumerate().map(|(k, x)| i(if k == p.now { g::CHECK } else { NONE }, &x.name, Act::Scene(Scene::Use(k)))).collect();
+            v.extend([None, i(g::SETTINGS, tr("Set up profiles"), Act::Open(What::Settings(Page::Scenes)))]);
+            v
+        }
+        Menu::GameProfile => {
+            let p = &st.cfg.profiles;
+            let line = |k: Option<usize>, label: &str| i(if p.game == k { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.profiles.game = k)));
+            let mut v = vec![line(None, tr("Stay as it is"))];
+            v.extend(p.list.iter().enumerate().map(|(k, x)| line(Some(k), &x.name)));
+            v
+        }
+        Menu::Layouts => {
+            let mut v: Vec<_> = st.cfg.layouts.list.iter().enumerate().map(|(k, x)| i(g::LAYOUT, &x.name, Act::Scene(Scene::Arrange(k)))).collect();
+            if !v.is_empty() {
+                v.push(None);
+            }
+            if v.len() <= crate::scenes::MOST {
+                v.push(i(g::ADD, tr("Save the windows as they are now"), Act::Scene(Scene::Save(None))));
+            }
+            v.push(i(g::SETTINGS, tr("Set up layouts"), Act::Open(What::Settings(Page::Scenes))));
+            v
+        }
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),

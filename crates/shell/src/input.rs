@@ -655,6 +655,13 @@ impl App {
             }
             return;
         }
+        if slot == Slot::Bar(Island::Profile) {
+            let steps = self.notches(delta);
+            if steps != 0 && self.st.cfg.profiles.wheel {
+                self.set(|c| c.turn_profile(-steps));
+            }
+            return;
+        }
         // Over something that plays the wheel is for that alone.
         let app = match place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, _)| &s.act) {
             Some(Act::App(id)) if slot == Slot::Bar(Island::Apps) => self.st.player_of(id).map(|p| p.app.clone()),
@@ -1133,6 +1140,7 @@ impl App {
             Key::Win => toggle(self, What::Start, true),
             Key::Search => toggle(self, What::Start, false),
             Key::Clips => toggle(self, What::Clips, false),
+            Key::Translate => self.scene(Scene::Translate { ask: false }),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
             Key::Notifications => {

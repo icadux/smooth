@@ -170,6 +170,13 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
+    /// Only while its island is there.
+    /// They ask what is wireless how much is left.
+    batteries: Vec<os::headset::Watch>,
+    /// The names of those that are known to run low.
+    low_told: std::collections::HashSet<String>,
+    /// Set when the windows on their way are not to go on.
+    pub arranging: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
     // The pointer and the keyboard.
@@ -320,6 +327,9 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
+            batteries: vec![],
+            low_told: Default::default(),
+            arranging: Default::default(),
             agents_at: None,
             hover: None,
             pointer: None,
@@ -364,6 +374,10 @@ impl App {
             quit: false,
         };
         a.tidy();
+        if a.st.cfg.profiles.back.is_some() {
+            // It ended in the middle of a game.
+            a.set(|c| c.game_profile(false));
+        }
         if a.st.stash.forget_codes() {
             a.unsaved.stash = true;
             a.after(Tick::Save, 1000);
@@ -378,6 +392,7 @@ impl App {
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
+        a.watch_gear();
         a.refresh_apps();
         a.wallpaper();
         a.power();
@@ -1236,6 +1251,19 @@ impl App {
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
             Msg::Picked(p) => self.picked(p),
+            Msg::Headset(h) if !self.batteries.is_empty() => {
+                self.st.headset = h;
+                self.gear_is();
+            }
+            Msg::Gear(v) if !self.batteries.is_empty() => {
+                self.st.gear = v;
+                self.gear_is();
+            }
+            // Something was still on its way.
+            Msg::Headset(_) | Msg::Gear(_) => {}
+            Msg::Places(i, p) => self.remembered(i, p),
+            Msg::Arranged(missing) => self.arranged(missing),
+            Msg::Translation(id, s) => self.translated(id, s),
         }
     }
 
@@ -1388,7 +1416,9 @@ impl App {
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips) {
+        let translate = self.st.cfg.translate.key;
+        keys::TRANSLATE.store(on && translate, Relaxed);
+        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || translate) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1704,6 +1734,8 @@ impl App {
             What::Windows(_) => Island::Apps,
             What::Tray => Island::Tray,
             What::Games => Island::Games,
+            What::Gear => Island::Gear,
+            What::Translation if self.st.cfg.bar.order.contains(&Island::Translate) => Island::Translate,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
@@ -1829,6 +1861,7 @@ impl App {
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::Colour, &c.look.accent)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
+                self.name_drafts();
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
             }
@@ -2228,7 +2261,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.translate.key)
         };
         if g(&was) != g(&now) {
             self.take_over();
@@ -2273,10 +2306,35 @@ impl App {
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);
         }
+        self.watch_gear();
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;
+    }
+
+    /// Nobody is asked anything unless the island is on the bar.
+    fn watch_gear(&mut self) {
+        if !self.st.cfg.bar.order.contains(&Island::Gear) {
+            self.batteries.clear();
+            (self.st.headset, self.st.gear) = (None, vec![]);
+        } else if self.batteries.is_empty() {
+            let (one, two) = (os::headset::watch(self.link.post(Msg::Headset)), os::gear::watch(self.link.post(Msg::Gear)));
+            self.batteries = one.into_iter().chain(two).collect();
+        }
+    }
+    fn gear_is(&mut self) {
+        let low = self.st.cfg.gear.low;
+        for p in self.st.powered().into_iter().filter(|p| p.on) {
+            let Some(b) = p.battery else { continue };
+            // A few percent more, so that it does not say it again when the level goes up and down.
+            if p.charging || b > low + 5 {
+                self.low_told.remove(&p.name);
+            } else if b <= low && self.low_told.insert(p.name.clone()) && self.st.cfg.gear.warn {
+                self.say(tr("A battery is running low"), &format!("{}: {}", p.name, smooth_core::i18n::percent(b)));
+            }
+        }
+        self.dirty |= topic::SOUND;
     }
 
     pub fn save(&mut self) {

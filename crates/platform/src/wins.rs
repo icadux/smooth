@@ -314,6 +314,14 @@ pub fn move_to(h: isize, l: &Landing) -> bool {
         true
     }
 }
+/// Put it in a place that is known: left, top, width, height, with its invisible edges.
+pub fn put(h: isize, r: [i32; 4], maximized: bool) -> bool {
+    let place = rect(r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32);
+    move_to(h, &Landing { monitor: 0, seen: place, place, maximized })
+}
+pub fn minimized(h: isize) -> bool {
+    unsafe { IsIconic(hwnd(h)).as_bool() }
+}
 fn id_of(m: HMONITOR) -> isize {
     m.0 as isize
 }

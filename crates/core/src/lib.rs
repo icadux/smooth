@@ -13,7 +13,9 @@ pub mod game;
 pub mod i18n;
 pub mod ics;
 pub mod layout;
+pub mod layouts;
 pub mod looks;
+pub mod profiles;
 pub mod quickadd;
 pub mod release;
 pub mod removal;
@@ -24,6 +26,7 @@ pub mod stash;
 pub mod store;
 pub mod tasks;
 pub mod toast;
+pub mod translate;
 pub mod tray_menu;
 pub mod usage;
 
