@@ -45,6 +45,58 @@ pub enum What {
     Tip(String),
     Settings(Page),
     Welcome(u8),
+    /// Emptying caches.
+    Cache,
+    /// Talking with Claude.
+    Chat,
+    /// What makes a sound right now.
+    Player,
+}
+
+/// The conversations with Claude.
+#[derive(Clone, Debug, Default)]
+pub struct Talks {
+    pub chats: Vec<smooth_core::chat::Chat>,
+    pub open: Option<u64>,
+    /// The one that is being answered.
+    pub busy: Option<u64>,
+    pub rename: Option<u64>,
+    /// How many at the top of the list are scrolled away.
+    pub first: usize,
+    /// Stay at the end while the answer grows.
+    pub follow: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Talk {
+    New,
+    Open(u64),
+    Stop,
+    /// Show or hide the conversations.
+    List,
+    Rename(u64),
+    Delete(u64),
+}
+
+/// What is known about the caches.
+#[derive(Clone, Debug, Default)]
+pub struct Cache {
+    pub sizes: Option<os::cache::Sizes>,
+    pub measured: Option<Instant>,
+    pub measuring: bool,
+    pub picked: [bool; smooth_core::cleanup::KINDS],
+    /// The program that needs its temporary files at the moment.
+    pub busy: Option<&'static str>,
+    pub cleaning: bool,
+    pub freed: Option<u64>,
+}
+
+/// A word in the pill for a moment, with a level if it is about one.
+#[derive(Clone, Debug)]
+pub struct Brief {
+    pub glyph: char,
+    pub text: String,
+    pub level: Option<f32>,
+    pub until: Instant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +107,8 @@ pub enum Quick {
     Bluetooth,
     Sound,
     Power,
+    /// What game mode does.
+    Game,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -63,6 +117,9 @@ pub enum Menu {
     StartApp(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
+    Chat(u64),
+    /// Asks first.
+    ChatDelete(u64),
     File(String),
     Bar,
     Power,
@@ -116,6 +173,11 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    Chat,
+    ChatFilter,
+    ChatName,
+    /// The accent, as a code.
+    Colour,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -124,7 +186,11 @@ pub enum Slide {
     Brightness(isize),
     App(String),
     Seek,
+    /// How loud music is while somebody plays.
+    Music,
     Tint,
+    /// The accent: 0 its hue, 1 how strong, 2 how light.
+    Colour(u8),
     IconSize,
 }
 
@@ -176,6 +242,9 @@ pub enum Act {
     Media(os::media::Cmd),
     Timer(i64),
     Focus,
+    /// Choose how long, or stop choosing.
+    TimerPick(bool),
+    TimerStep(i64),
     TimerPause,
     TimerStop,
     Tab(Tab),
@@ -210,6 +279,10 @@ pub enum Act {
     Connect(String, bool),
     Disconnect,
     Output(String),
+    /// To the other of the two chosen outputs.
+    SwapSound,
+    /// Make an output one of the two, or not.
+    PairSound(smooth_core::sound::Output),
     Mixer,
     Mute,
     MuteApp(String, bool),
@@ -228,10 +301,24 @@ pub enum Act {
     Claude(Claude),
     /// Ask for a new version now.
     LookForUpdate,
+    /// Open the window in which Claude Code signs in.
+    ClaudeSignIn,
     Update,
     ColorPicker,
     Quit,
     RestartExplorer,
+    CachePick(usize),
+    Talk(Talk),
+    /// Choose any colour as the accent.
+    OwnColour,
+    /// One of the accents to choose from.
+    Preset(String),
+    /// Go this many seconds on, or back.
+    Skip(f64),
+    GameMode(bool),
+    /// Change one of its settings, and act on it if it is on.
+    GameSet(Change),
+    CacheClean,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -335,6 +422,9 @@ pub enum Pill {
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
     Volume,
+    Brief,
+    /// Claude is answering.
+    Chat,
     Toast,
     Shot,
     Code,
@@ -396,6 +486,7 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    pub brief: Option<Brief>,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -413,6 +504,13 @@ pub struct State {
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
+    /// The length of the timer is being chosen.
+    pub timer_pick: bool,
+    pub cache: Cache,
+    pub game_mode: bool,
+    pub talk: Talks,
+    /// The accent that is being chosen, and its hue, strength and lightness: a grey has no hue of its own to go back to.
+    pub own_colour: (String, (f32, f32, f32)),
 
     // The interface itself.
     pub tab: Tab,
@@ -482,6 +580,7 @@ impl State {
             code: None,
             shot: None,
             volume_until: None,
+            brief: None,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -498,6 +597,11 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
+            timer_pick: false,
+            cache: Default::default(),
+            game_mode: false,
+            talk: Default::default(),
+            own_colour: Default::default(),
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
@@ -557,6 +661,27 @@ impl State {
         let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
     }
+    /// Hue, strength and lightness of the accent that was chosen freely.
+    pub fn own_hsl(&self) -> (f32, f32, f32) {
+        let now = &self.cfg.look.accent;
+        if self.own_colour.0 == *now {
+            return self.own_colour.1;
+        }
+        smooth_core::color::Color::parse(now).unwrap_or(self.pal.accent).hsl()
+    }
+    /// What a player plays through. If its name says nothing, it is the only one that makes a sound.
+    pub fn session_of(&self, app: &str) -> Option<&os::audio::Session> {
+        let all = &self.sound.sessions;
+        all.iter().find(|s| smooth_core::sound::plays(app, &s.exe)).or_else(|| {
+            let mut playing = all.iter().filter(|s| s.playing && !s.exe.is_empty());
+            playing.next().filter(|_| playing.next().is_none())
+        })
+    }
+    /// The player whose sound belongs to a button of the bar.
+    pub fn player_of(&self, id: &str) -> Option<&os::media::Player> {
+        let windows = self.wins.iter().filter_map(|w| Some((self.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
+        self.players.iter().filter(|p| p.playing).find(|p| smooth_core::tasks::media_owner(&p.app, windows.clone()) == Some(id))
+    }
     pub fn app_name(&self, id: &str) -> String {
         if let Some(a) = self.app(id) {
             return a.name.clone();
@@ -595,7 +720,9 @@ impl State {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
-        if self.volume_until.is_some_and(|t| t > now) {
+        if self.brief.as_ref().is_some_and(|b| b.until > now) {
+            Pill::Brief
+        } else if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
@@ -604,6 +731,8 @@ impl State {
             Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
+        } else if self.talk.busy.is_some() {
+            Pill::Chat
         } else if self.timer.is_some() {
             Pill::Timer
         } else if self.track.as_ref().is_some_and(|t| t.playing) {

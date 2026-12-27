@@ -68,7 +68,6 @@ pub mod g {
     pub const PICTURE: char = '\u{E8B9}';
     pub const TEXT: char = '\u{E8D2}';
     pub const MORE: char = '\u{E712}';
-    pub const LEAF: char = '\u{EC0A}';
     pub const SPEED: char = '\u{EC4A}';
     pub const CODE: char = '\u{E943}';
     pub const HOME: char = '\u{E80F}';
@@ -84,6 +83,13 @@ pub mod g {
     pub const PICKER: char = '\u{EF3C}';
     pub const ACCESS: char = '\u{E776}';
     pub const EDIT: char = '\u{E70F}';
+    pub const GAME: char = '\u{E7FC}';
+    pub const MUSIC: char = '\u{E8D6}';
+    pub const CHAT: char = '\u{E8BD}';
+    pub const LIST: char = '\u{E700}';
+    pub const SEND: char = '\u{E724}';
+    pub const BROOM: char = '\u{EA99}';
+    pub const SWAP: char = '\u{E8AB}';
     pub const KEY: char = '\u{E8D7}';
     pub const STOP: char = '\u{E71A}';
     pub const BATTERY: [char; 11] = ['\u{E850}', '\u{E851}', '\u{E852}', '\u{E853}', '\u{E854}', '\u{E855}', '\u{E856}', '\u{E857}', '\u{E858}', '\u{E859}', '\u{E83F}'];
@@ -157,6 +163,8 @@ impl PartialEq for Drawn {
 /// Everything a view declares besides what it paints.
 #[derive(Default, Clone)]
 pub struct Out {
+    /// What `reveal` brings into view, if that is not the ring.
+    pub show: Option<Rect>,
     pub spots: Vec<Spot>,
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,

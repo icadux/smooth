@@ -188,6 +188,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Disk => tr("Disks"),
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
+        Island::Sound => tr("Sound output"),
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
@@ -269,6 +270,10 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
+            if cfg.bar.order.contains(&Island::Sound) {
+                l.toggle(tr("Name of the output"), tr("Next to its icon on the bar"), cfg.bar.sound_name, |c| c.bar.sound_name ^= true);
+                l.button(tr("Outputs to switch between"), "", tr("Choose"), Act::Open(What::Quick(Quick::Sound)));
+            }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
@@ -288,6 +293,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Home => {
             l.section(tr("What the pill opens"));
+            l.toggle(tr("Ask Claude"), tr("With your plan, through Claude Code"), cfg.home.chat, |c| c.home.chat ^= true);
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
@@ -338,7 +344,8 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Taken over from Windows"));
             l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+N, Win+B, Win+S"), cfg.general.win_key, |c| c.general.win_key ^= true);
             l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
-            l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
+            l.toggle(tr("Volume in the pill"), tr("Shows it for a moment when it changes; the bar moves for that"), cfg.bar.volume_in_pill, |c| c.bar.volume_in_pill ^= true);
+            l.toggle(tr("Volume keys"), tr("Hides the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
             l.toggle(
                 "Win+V",
                 if cfg.feeds.clipboard { tr("What you copied, with pictures and a search") } else { tr("Needs “Remember what I copy”, under Privacy") },
@@ -388,6 +395,21 @@ fn rows(l: &mut List, p: Page) {
             let mut ways = vec![(tr("Off"), Claude::Off), (tr("App"), Claude::App), ("Claude Code", Claude::Code)];
             ways.retain(|w| w.1 != Claude::App || st.found.claude);
             l.choose("Claude", sub, &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
+            if cfg.ai.claude {
+                use crate::claude::Ready;
+                let sub = match st.found.asked {
+                    Ready::Yes => tr("Connected: asks again after every use, at most every two minutes"),
+                    Ready::Missing => tr("Claude Code is not on this PC"),
+                    Ready::SignedOut => tr("Claude Code is not signed in"),
+                    Ready::Unknown => tr("Newest numbers, straight from Claude Code"),
+                };
+                l.toggle(tr("Ask Claude Code"), sub, cfg.ai.ask, |c| c.ai.ask ^= true);
+                if cfg.ai.ask && matches!(st.found.asked, Ready::SignedOut | Ready::Missing) {
+                    let (title, act) = if st.found.asked == Ready::Missing { (tr("Get Claude Code"), tr("Open")) } else { (tr("Sign in to Claude Code"), tr("Sign in")) };
+                    l.button(title, tr("With your plan; Smooth sees no password"), act, Act::ClaudeSignIn);
+                }
+                l.toggle(tr("Session and week side by side"), "", cfg.ai.split, |c| c.ai.split ^= true);
+            }
             l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
             for (i, s) in cfg.ai.sources.iter().enumerate() {
                 let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
@@ -489,29 +511,97 @@ fn rows(l: &mut List, p: Page) {
 /// Limits from anywhere, in the format of `usage::own`.
 const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "used": 40, "of": 200, "resets_at": "2027-02-01", "minutes": 43200}]}"#;
 
+/// From one colour to the next.
+const STEP: f32 = 29.0;
 fn accent(l: &mut List) {
     let st = l.ui.st;
     let cur = st.cfg.look.accent.clone();
-    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 321.0) else { return };
-    let c = l.ui.c;
-    let choices = ["", "windows", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
+    const PRESETS: [&str; 10] = ["", "windows", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
+    // Any other colour is one of the user's own, and so is one of these while it is being changed.
+    let own = !PRESETS.contains(&cur.as_str()) || !cur.is_empty() && st.own_colour.0 == cur;
+    if let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 321.0) {
+        swatches(l.ui, q, &PRESETS, &cur, own);
+    }
+    if !own {
+        return;
+    }
+    let (h, s, v) = st.own_hsl();
+    let at = |h, s, l| smooth_core::color::Color::from_hsl(h, s, l);
+    let hues: Vec<_> = (0..=6).map(|i| at(i as f32 * 60.0, 1.0, 0.5)).collect();
+    // A colour that is black or white would show nothing of the other two.
+    let mid = v.clamp(0.3, 0.7);
+    for (which, name, value, stops) in
+        [(0, tr("Colour"), h / 359.9, hues), (1, tr("Strength"), s, vec![at(h, 0.0, mid), at(h, 1.0, mid)]), (2, tr("Lightness"), v, vec![at(h, s, 0.0), at(h, s, 0.5), at(h, s, 1.0)])]
+    {
+        if let Some(q) = l.row(name, "", 330.0) {
+            blend(
+                l.ui,
+                rect(q.right() - 320.0, q.cy() - 14.0, 320.0, 28.0),
+                value,
+                &stops,
+                at(
+                    h,
+                    if which == 0 { 1.0 } else { s },
+                    if which == 0 {
+                        0.5
+                    } else if which == 1 {
+                        mid
+                    } else {
+                        v
+                    },
+                ),
+                name,
+                Slide::Colour(which),
+            );
+        }
+    }
+    l.field(tr("Code of the colour"), tr("Like #ff8800 or 255, 136, 0"), Field::Colour, "#ff8800");
+}
+/// A slider over the colours it leads to.
+fn blend(ui: &mut Ui, r: Rect, value: f32, stops: &[smooth_core::color::Color], now: smooth_core::color::Color, label: &str, slide: Slide) {
+    let (v, q) = (value.clamp(0.0, 1.0), r.h / 2.0);
+    // The middle of the knob never reaches the ends, so neither do the first and the last colour.
+    let (from, span) = (q / r.w, (r.w - r.h) / r.w);
+    let stops: Vec<_> = stops.iter().enumerate().map(|(i, c)| (from + span * i as f32 / (stops.len() - 1) as f32, *c)).collect();
+    ui.p.fill_gradient(r, q, &stops, true);
+    let x = r.x + q + (r.w - r.h) * v;
+    ui.p.circle(x, r.cy(), q, smooth_core::color::rgb(0x101014).alpha(0.35));
+    ui.p.circle(x, r.cy(), q - 1.0, smooth_core::color::Color::WHITE);
+    ui.p.circle(x, r.cy(), q - 4.0, now);
+    let s = ui.spot(r, label, q, Act::Slide(slide));
+    s.role = Role::Slider;
+    s.glow = None;
+    s.value = v;
+}
+fn swatches(ui: &mut Ui, q: Rect, presets: &[&str], cur: &str, own: bool) {
+    let (st, c) = (ui.st, ui.c);
     let mut x = q.right();
-    for hex in choices.iter().rev() {
+    let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
+    x -= STEP;
+    let rainbow: Vec<_> = (0..=6).map(|i| (i as f32 / 6.0, smooth_core::color::Color::from_hsl(i as f32 * 60.0, 0.85, 0.62))).collect();
+    ui.p.fill_gradient(r.center(20.0, 20.0), 10.0, &rainbow, true);
+    if own {
+        ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
+    }
+    let s = ui.spot(r, tr("Any colour"), 13.0, Act::OwnColour);
+    s.role = Role::Radio(own);
+    s.tip = Some(tr("Any colour").into());
+    for hex in presets.iter().rev() {
         let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
-        x -= 31.0;
+        x -= STEP;
         let letter = match *hex {
             "" => "A",
             "windows" => "W",
             _ => "",
         };
-        let own = st.look.accent.filter(|_| *hex == "windows").map(|c| smooth_core::color::readable(smooth_core::color::rgb(c)));
-        let col = own.or(smooth_core::color::Color::parse(hex)).unwrap_or(st.accent);
-        l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
+        let theirs = st.look.accent.filter(|_| *hex == "windows").map(|c| smooth_core::color::readable(smooth_core::color::rgb(c)));
+        let col = theirs.or(smooth_core::color::Color::parse(hex)).unwrap_or(st.accent);
+        ui.p.circle(r.cx(), r.cy(), 10.0, col);
         if !letter.is_empty() {
-            l.ui.center(letter, r, 11.0, 600, smooth_core::color::rgb(0x101014));
+            ui.center(letter, r, 11.0, 600, smooth_core::color::rgb(0x101014));
         }
-        if *hex == cur {
-            l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
+        if *hex == cur && !own {
+            ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
         }
         let v = hex.to_string();
         let name = match *hex {
@@ -519,7 +609,7 @@ fn accent(l: &mut List) {
             "windows" => tr("As in Windows"),
             _ => hex,
         };
-        l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
+        ui.spot(r, name, 13.0, Act::Preset(v)).role = Role::Radio(*hex == cur && !own);
     }
 }
 

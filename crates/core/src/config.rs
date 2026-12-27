@@ -100,6 +100,8 @@ pub enum Island {
     Disk,
     Network,
     Ai,
+    /// Goes back and forth between two outputs.
+    Sound,
     Github,
     ScreenTime,
     Wallpaper,
@@ -117,6 +119,7 @@ impl Island {
         Island::Disk,
         Island::Network,
         Island::Ai,
+        Island::Sound,
         Island::Github,
         Island::ScreenTime,
         Island::Wallpaper,
@@ -199,6 +202,12 @@ pub struct Bar {
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
+    /// The two outputs a click on the sound island switches between.
+    pub sound_pair: Vec<crate::sound::Output>,
+    /// The name of the output next to its icon.
+    pub sound_name: bool,
+    /// Say in the pill how loud it is after a change. The bar moves for that.
+    pub volume_in_pill: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -237,6 +246,19 @@ pub struct Home {
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
+    /// The length chosen for the timer last.
+    pub timer_minutes: i64,
+    /// The field that asks Claude.
+    pub chat: bool,
+    /// The conversations next to the open one.
+    pub chat_list: bool,
+}
+impl Home {
+    pub const TIMER_STEP: i64 = 5;
+    /// Longer or shorter by whole steps, within reason.
+    pub fn step_timer(&mut self, steps: i64) {
+        self.timer_minutes = (self.timer_minutes + steps * Self::TIMER_STEP).clamp(Self::TIMER_STEP, 240);
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -274,6 +296,17 @@ pub struct Alerts {
 pub struct Games {
     pub step_aside: bool,
     pub exes: Vec<String>,
+    // What game mode does.
+    pub quiet: bool,
+    pub hide_bar: bool,
+    pub wallpaper: bool,
+    pub priority: bool,
+    /// Programs that keep their priority.
+    pub keep: Vec<String>,
+    pub music: bool,
+    pub music_volume: f32,
+    /// By itself, when a game starts.
+    pub auto: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -291,6 +324,10 @@ pub struct Ai {
     pub t3: bool,
     /// Read what the Claude app and Claude Code tell.
     pub claude: bool,
+    /// Ask Claude Code itself after it was used.
+    pub ask: bool,
+    /// The session and the week of Claude side by side.
+    pub split: bool,
     pub codex: bool,
     /// Files and https addresses with numbers of one's own.
     pub sources: Vec<String>,
@@ -340,7 +377,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Sound, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -351,6 +388,9 @@ impl Default for Bar {
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
+            sound_pair: vec![],
+            sound_name: false,
+            volume_in_pill: false,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
@@ -361,7 +401,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, timer_minutes: 40, chat: true, chat_list: true }
     }
 }
 impl Default for WeatherCfg {
@@ -381,7 +421,7 @@ impl Default for Alerts {
 }
 impl Default for Games {
     fn default() -> Self {
-        Self { step_aside: true, exes: vec![] }
+        Self { step_aside: true, exes: vec![], quiet: true, hide_bar: true, wallpaper: true, priority: true, keep: vec![], music: false, music_volume: 0.4, auto: false }
     }
 }
 impl Default for Feeds {
@@ -392,7 +432,7 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { t3: true, claude: true, ask: true, split: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Ai {
@@ -462,6 +502,9 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.home.step_timer(0);
+        self.bar.sound_pair.truncate(2);
+        self.games.music_volume = if self.games.music_volume.is_finite() { self.games.music_volume.clamp(0.0, 1.0) } else { 0.4 };
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -551,6 +594,17 @@ mod tests {
         let copy = p.with_extension("broken.toml");
         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[look\ntint = 0.5");
         let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
+    }
+    #[test]
+    fn the_timer_goes_in_steps_and_is_remembered() {
+        let mut c = Config::default();
+        assert_eq!(c.home.timer_minutes, 40);
+        c.home.step_timer(-2);
+        assert_eq!(c.home.timer_minutes, 30);
+        c.home.step_timer(-100);
+        assert_eq!(c.home.timer_minutes, 5);
+        c.home.step_timer(1000);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()).home.timer_minutes, 240);
     }
     #[test]
     fn values_are_clamped() {

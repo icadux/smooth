@@ -49,7 +49,9 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
-                let from = matches!(w, What::Windows(_)).then_some(at.from);
+                // The list of outputs opens over its own island, wherever that is on the bar.
+                let own = w == What::Quick(Quick::Sound) && at.slot == Slot::Bar(smooth_core::config::Island::Sound);
+                let from = (own || matches!(w, What::Windows(_))).then_some(at.from);
                 self.open(w, Some(at.monitor), from)
             }
             Act::Toggle(w) => {
@@ -150,6 +152,12 @@ impl App {
                 let _ = self.to.media.send(c);
             }
             Act::Timer(s) => self.timer(s, false),
+            Act::TimerPick(on) => {
+                self.set_field(None);
+                self.st.timer_pick = on;
+                self.dirty |= topic::TIMER;
+            }
+            Act::TimerStep(n) => self.timer_step(n),
             Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
             Act::TimerPause => {
                 if let Some(t) = &mut self.st.timer {
@@ -299,10 +307,12 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::Disconnect);
             }
             Act::Output(id) => {
-                self.st.sound.device.clone_from(&id);
+                // The answer brings the volume of that output along. Taking its name over before that would look as
+                // if somebody had turned the volume.
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
-                self.dirty |= topic::SOUND;
             }
+            Act::SwapSound => self.swap_sound(at),
+            Act::PairSound(o) => self.set(|c| smooth_core::sound::toggle(&mut c.bar.sound_pair, o)),
             Act::Mixer => {
                 self.st.mixer ^= true;
                 let _ = self.to.audio.send(audio::Cmd::Watch(self.st.mixer));
@@ -312,6 +322,9 @@ impl App {
                 self.st.sound.muted ^= true;
                 let _ = self.to.audio.send(audio::Cmd::ToggleMute);
                 self.dirty |= topic::SOUND;
+                if matches!(at.slot, Slot::Bar(_)) {
+                    self.volume_shown();
+                }
             }
             Act::MuteApp(exe, on) => {
                 for s in self.st.sound.sessions.iter_mut().filter(|s| s.exe == exe) {
@@ -398,6 +411,11 @@ impl App {
                 self.st.claude_ready = crate::install::claude_ready();
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
+            Act::ClaudeSignIn => {
+                if !crate::claude::sign_in() {
+                    self.act(Act::Url("https://code.claude.com/docs/en/setup".into()), at);
+                }
+            }
             Act::LookForUpdate => self.look_for_update(),
             Act::Update => {
                 if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
@@ -411,18 +429,77 @@ impl App {
                 crate::pick::colour(&self.link);
             }
             Act::Quit => self.quit(),
-            Act::RestartExplorer => util::thread("explorer", || {
-                let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
-                pids.dedup();
-                for p in pids {
-                    wins::end(p);
+            Act::RestartExplorer => util::thread("explorer", || jobs::restart_explorer(|| ())),
+            Act::CachePick(i) => {
+                if let Some(p) = self.st.cache.picked.get_mut(i) {
+                    *p ^= true;
                 }
-                // Windows usually starts it again by itself.
-                std::thread::sleep(Duration::from_secs(3));
-                if taskbar::explorer_bars().is_empty() {
-                    util::run("explorer.exe", "", false);
+                self.st.cache.freed = None;
+                self.dirty |= topic::VIEW;
+            }
+            Act::Skip(by) => {
+                if let Some(t) = &mut self.st.track {
+                    let to = (t.now() + by).clamp(0.0, (t.duration - 1.0).max(0.0));
+                    (t.position, t.at) = (to, Instant::now());
+                    let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(to));
+                    self.dirty |= topic::MEDIA;
                 }
-            }),
+            }
+            Act::Talk(t) => self.chat_act(t),
+            Act::Preset(hex) => {
+                self.st.own_colour = Default::default();
+                self.set(|c| c.look.accent = hex);
+                // Also when it is the same colour: the sliders go.
+                self.dirty |= topic::VIEW;
+            }
+            Act::OwnColour => {
+                let c = self.st.pal.accent;
+                self.own_colour(c, c.hsl());
+            }
+            Act::GameMode(on) => self.game_mode(on, true),
+            Act::GameSet(f) => {
+                self.set(|c| f(c));
+                self.game_again();
+            }
+            Act::CacheClean => {
+                self.st.cache.cleaning = true;
+                self.dirty |= topic::VIEW;
+                jobs::clean_cache(&self.link, crate::views::cache::chosen(&self.st));
+            }
+        }
+    }
+
+    pub fn timer_step(&mut self, steps: i64) {
+        self.set(|c| c.home.step_timer(steps));
+    }
+    /// Say something in the pill for a moment.
+    pub fn brief(&mut self, glyph: char, text: String, level: Option<f32>) {
+        crate::uia::announce(self, &text);
+        self.st.brief = Some(Brief { glyph, text, level, until: Instant::now() + Duration::from_millis(1700) });
+        self.dirty |= topic::PILL;
+    }
+    fn swap_sound(&mut self, at: At) {
+        use crate::ui::g;
+        use smooth_core::sound::{guess, next, Next, Output};
+        if self.st.cfg.bar.sound_pair.len() < 2 {
+            let all: Vec<_> = self.st.sound.devices.iter().map(|d| (Output { id: d.id.clone(), name: d.name.clone() }, d.headphones)).collect();
+            if let Some(two) = guess(&self.st.sound.device, &all) {
+                self.set(|c| c.bar.sound_pair = two);
+            }
+        }
+        let present: Vec<&str> = self.st.sound.devices.iter().map(|d| d.id.as_str()).collect();
+        match next(&self.st.cfg.bar.sound_pair, &self.st.sound.device, &present) {
+            Next::Choose => self.act(Act::Open(What::Quick(Quick::Sound)), at),
+            Next::Missing(name) => self.brief(g::MUTE, tr("{} not found").replace("{}", &name), None),
+            // The icon changes under the pointer; the pill stays as it is, or the whole bar would move.
+            Next::To(id) => self.act(Act::Output(id), at),
+        }
+    }
+    /// Find out how much there is to clean, away from the interface.
+    pub fn measure_cache(&mut self) {
+        if !self.st.cache.measuring {
+            self.st.cache.measuring = true;
+            jobs::measure_cache(&self.link);
         }
     }
 
@@ -476,6 +553,7 @@ impl App {
         });
     }
     fn timer(&mut self, secs: i64, focus: bool) {
+        self.st.timer_pick = false;
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
@@ -532,7 +610,9 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
-            Field::Search | Field::Filter | Field::Clips => {}
+            Field::Search | Field::Filter | Field::Clips | Field::ChatFilter => {}
+            Field::Chat => self.chat_send(),
+            Field::ChatName => self.set_field(Some(Field::Chat)),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
@@ -607,8 +687,18 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::Colour => self.set_field(None),
         }
+    }
+    /// Make this the accent. `hsl`: the same colour, with a hue even if it is grey.
+    pub fn own_colour(&mut self, c: smooth_core::color::Color, hsl: (f32, f32, f32)) {
+        let hex = c.hex();
+        self.st.own_colour = (hex.clone(), hsl);
+        if self.st.field != Some(Field::Colour) {
+            self.st.drafts.insert(Field::Colour, smooth_core::edit::TextBox::new(&hex));
+        }
+        self.set(|c| c.look.accent = hex);
+        self.dirty |= topic::EDIT;
     }
     /// Fields that hold a setting take effect when they are left.
     pub fn commit_field(&mut self) {
@@ -617,6 +707,12 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::ChatName => self.chat_named(),
+            // It took effect while it was typed; what is left of a half one goes.
+            Field::Colour => {
+                let now = self.st.cfg.look.accent.clone();
+                self.st.drafts.insert(f, smooth_core::edit::TextBox::new(&now));
+            }
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

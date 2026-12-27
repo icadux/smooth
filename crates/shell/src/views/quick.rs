@@ -59,7 +59,8 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
-        Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
+        Quick::Sound => (PAD * 2.0 + 48.0 + 46.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
+        Quick::Game => (PAD * 2.0 + 48.0 + game_height(st)).min(660.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
     (W, h.min(ctx.h - 24.0))
@@ -85,9 +86,15 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             let mut a = a;
             head(ui, &mut a, tr("Sound"), None);
             let st = ui.st;
-            ui.out.body = Some((a, 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)));
+            ui.out.body = Some((a, 46.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)));
         }
         Quick::Power => power(ui, a),
+        Quick::Game => {
+            let mut a = a;
+            let on = ui.st.game_mode;
+            head(ui, &mut a, tr("Game mode"), Some((on, Act::GameMode(!on))));
+            ui.out.body = Some((a, game_height(ui.st)));
+        }
     }
 }
 
@@ -184,9 +191,17 @@ fn main(ui: &mut Ui, mut a: Rect) {
         Act::Mute,
         Some(Act::Open(What::Quick(Quick::Sound))),
     );
-    let plan = st.mode.map(mode_name).or(st.plans.iter().find(|p| p.active).map(|p| p.name.as_str())).unwrap_or("");
-    let saver = st.battery.is_some_and(|b| b.saver) || st.mode == Some(Mode::Efficiency);
-    wide(ui, row[1], if saver { g::LEAF } else { g::SPEED }, tr("Power"), plan, saver, Act::Open(What::Quick(Quick::Power)), Some(Act::Open(What::Quick(Quick::Power))));
+    // The icon goes to the other output; the rest of the tile still mutes.
+    let icon = rect(row[0].x + 11.0, row[0].cy() - 18.0, 36.0, 36.0);
+    ui.spot(icon, tr("Switch the output"), 18.0, Act::SwapSound).tip = Some(tr("Switch the output").into());
+    let sub = if st.game_mode {
+        tr("On")
+    } else if st.cfg.games.auto {
+        tr("Waits for a game")
+    } else {
+        tr("Off")
+    };
+    wide(ui, row[1], g::GAME, tr("Game mode"), sub, st.game_mode, Act::GameMode(!st.game_mode), Some(Act::Open(What::Quick(Quick::Game))));
     a.cut_top(12.0);
     if let Some(s) = brightness(st, ui.ctx) {
         ui.slider(a.cut_top(38.0), s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
@@ -422,18 +437,105 @@ pub fn body(ui: &mut Ui, q: Quick) {
             }
         }
         Quick::Sound => {
-            ui.text(tr("Play through"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+            ui.text(tr("Play through"), a.cut_top(24.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+            ui.text(tr("Mark the two you switch between"), a.cut_top(22.0).inset(4.0, 0.0), 11.5, 400, c.faint);
             for d in &st.sound.devices {
-                let r = a.cut_top(44.0).inset(0.0, 2.0);
+                let mut r = a.cut_top(44.0).inset(0.0, 2.0);
+                let b = r.cut_right(40.0);
+                r.cut_right(6.0);
                 choice(ui, r, &d.name, d.id == st.sound.device, Act::Output(d.id.clone()));
+                let on = st.cfg.bar.sound_pair.iter().any(|p| p.id == d.id);
+                ui.p.fill(b, 12.0, if on { c.accent } else { c.card });
+                ui.p.icon(g::SWAP, b, 14.0, if on { c.on_accent } else { c.dim });
+                let label = tr("Switch to it with a click");
+                let s = ui.spot(b, &format!("{}: {label}", d.name), 12.0, Act::PairSound(smooth_core::sound::Output { id: d.id.clone(), name: d.name.clone() }));
+                s.role = Role::Toggle(on);
+                s.tip = Some(label.into());
             }
             a.cut_top(12.0);
             ui.text(tr("Apps"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
             a.cut_top(4.0);
             sessions(ui, a);
         }
+        Quick::Game => game(ui, a),
         Quick::Main if st.mixer => sessions(ui, a),
         _ => {}
+    }
+}
+
+const OPTION: f32 = 52.0;
+/// The programs with a window, one each.
+fn open_programs(st: &State) -> Vec<String> {
+    let mut v: Vec<String> = vec![];
+    for w in st.wins.iter().filter(|w| !w.exe.is_empty()) {
+        if !v.iter().any(|e| e.eq_ignore_ascii_case(&w.exe)) {
+            v.push(w.exe.clone());
+        }
+    }
+    v.sort_by_key(|e| st.app_name(e).to_lowercase());
+    v
+}
+fn file_name(exe: &str) -> String {
+    exe.rsplit('\\').next().unwrap_or(exe).to_lowercase()
+}
+fn game_height(st: &State) -> f32 {
+    let g = &st.cfg.games;
+    let programs = if g.priority { 12.0 + 46.0 + open_programs(st).len().max(1) as f32 * 44.0 } else { 0.0 };
+    6.0 * OPTION + if g.music { 46.0 } else { 0.0 } + programs
+}
+fn game(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let o = &st.cfg.games;
+    type Option = (&'static str, &'static str, bool, fn(&mut smooth_core::config::Games));
+    let options: [Option; 6] = [
+        (tr("Silence notifications"), tr("They wait in the home panel"), o.quiet, |g| g.quiet ^= true),
+        (tr("Hide the bar"), tr("It comes when you touch the edge"), o.hide_bar, |g| g.hide_bar ^= true),
+        (tr("Pause Wallpaper Engine"), tr("It goes on afterwards"), o.wallpaper, |g| g.wallpaper ^= true),
+        (tr("The game goes first"), tr("Other programs stay open, just behind it"), o.priority, |g| g.priority ^= true),
+        (tr("Change the music's volume"), tr("It gets its volume back afterwards"), o.music, |g| g.music ^= true),
+        (tr("Turn on by itself"), tr("When a game opens"), o.auto, |g| g.auto ^= true),
+    ];
+    for (i, (title, sub, on, f)) in options.into_iter().enumerate() {
+        let r = a.cut_top(OPTION).inset(0.0, 2.0);
+        ui.p.fill(r, 13.0, c.card);
+        ui.toggle(r, 12.0, 13.0, on, title, Act::GameSet(Rc::new(move |c| f(&mut c.games))));
+        ui.text(title, rect(r.x + 12.0, r.y + 6.0, r.w - 74.0, 19.0), 13.0, 600, c.text);
+        ui.text(sub, rect(r.x + 12.0, r.y + 25.0, r.w - 74.0, 16.0), 11.5, 400, c.dim);
+        if i == 4 && on {
+            let mut r = a.cut_top(46.0).inset(0.0, 4.0);
+            ui.right(&percent(o.music_volume), r.cut_right(48.0), 13.0, 600, c.text);
+            ui.slider(r, o.music_volume, Some(g::MUSIC), tr("Music"), Slide::Music);
+        }
+    }
+    if !o.priority {
+        return;
+    }
+    a.cut_top(12.0);
+    ui.text(tr("Leave these alone"), a.cut_top(24.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+    ui.text(tr("Discord, OBS, Spotify and game shops always are"), a.cut_top(22.0).inset(4.0, 0.0), 11.5, 400, c.faint);
+    let list = open_programs(st);
+    if list.is_empty() {
+        ui.text(tr("No open windows"), a.cut_top(44.0).inset(4.0, 0.0), 13.0, 400, c.faint);
+    }
+    for exe in list {
+        let r = a.cut_top(44.0).inset(0.0, 2.0);
+        let (name, file) = (st.app_name(&exe), file_name(&exe));
+        ui.p.fill(r, 13.0, c.card);
+        let on = o.keep.contains(&file);
+        let act = move |c: &mut smooth_core::config::Config| {
+            let k = &mut c.games.keep;
+            if k.contains(&file) {
+                k.retain(|x| *x != file);
+            } else {
+                k.push(file.clone());
+            }
+        };
+        ui.toggle(r, 12.0, 13.0, on, &name, Act::GameSet(Rc::new(act)));
+        let mut r = r.inset(12.0, 0.0);
+        ui.picture(&IconRef::App(exe), r.cut_left(24.0).center(24.0, 24.0));
+        r.cut_left(10.0);
+        r.cut_right(54.0);
+        ui.text(&name, r, 13.0, 500, c.text);
     }
 }
 

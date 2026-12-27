@@ -279,6 +279,8 @@ impl App {
             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
             _ => None,
         };
+        // The sound in the pill has a card of its own.
+        let sound = matches!(hit, Some((_, Slot::Bar(Island::Pill), Some(_)))) && self.st.pill() == Pill::Media;
         if self.soft {
             let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.panel().and_then(crate::overlay::panel_owner) == Some(i)));
             match (&windows, self.panel()) {
@@ -288,16 +290,19 @@ impl App {
                     self.cancel(Tick::Unhover);
                     self.after(Tick::Tip, 60);
                 }
+                (_, Some(What::Player)) if sound => self.cancel(Tick::Unhover),
                 _ if over_it => self.cancel(Tick::Unhover),
                 _ => self.after(Tick::Unhover, 260),
             }
-            if windows.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
+            if sound && self.panel() != Some(&What::Player) {
+                self.after(Tick::Tip, 60);
+            } else if windows.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
                 self.after(Tick::Tip, rest);
             }
         } else if self.shown.panel.is_none() && matches!(spot, Some((Act::Open(What::Shot), _))) {
             // Long enough for a pointer that only passes by.
             self.after(Tick::Tip, 140);
-        } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
+        } else if (sound || windows.is_some()) && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
             self.after(Tick::Tip, rest);
         }
     }
@@ -323,6 +328,12 @@ impl App {
                 }
                 return;
             }
+        }
+        if slot == Slot::Bar(Island::Pill) && self.st.pill() == Pill::Media {
+            if self.soft || self.shown.panel.is_none() {
+                self.open_soft(What::Player, mon, r);
+            }
+            return;
         }
         if matches!(s.act, Act::Open(What::Shot)) && self.shown.panel.is_none() {
             return self.open_soft(What::Shot, mon, r);
@@ -465,6 +476,11 @@ impl App {
                         Act::App(id) if slot == Slot::Bar(Island::Apps) && self.st.cfg.bar.middle_click_closes => self.act(Act::CloseApp(id), at),
                         Act::App(id) => self.act(Act::NewWindow(id), at),
                         Act::Window(w) => self.act(Act::CloseWindow(w), at),
+                        Act::Toggle(What::Home) if slot == Slot::Bar(Island::Pill) && self.st.track.as_ref().is_some_and(|t| t.playing) => {
+                            let app = self.st.track.as_ref().map(|t| t.app.clone()).unwrap_or_default();
+                            let _ = self.to.audio.send(audio::Cmd::AppMute(app));
+                        }
+                        Act::SwapSound => self.act(Act::SwapSound, at),
                         _ => {}
                     },
                 }
@@ -549,11 +565,28 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
+            Slide::Music => self.set(|c| c.games.music_volume = (v * 20.0).round() / 20.0),
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Colour(which) => {
+                let mut h = self.st.own_hsl();
+                match which {
+                    // The two ends are the same red.
+                    0 => h.0 = v * 359.9,
+                    1 => h.1 = v,
+                    _ => h.2 = v,
+                }
+                if self.st.field == Some(Field::Colour) {
+                    self.set_field(None);
+                }
+                self.own_colour(smooth_core::color::Color::from_hsl(h.0, h.1, h.2), h);
+            }
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
     fn slide_end(&mut self, s: &Slide) {
+        if *s == Slide::Music {
+            self.game_music_again();
+        }
         // A song is moved once, when the finger lifts.
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
@@ -606,8 +639,28 @@ impl App {
     fn wheel(&mut self, h: isize, delta: i32, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].desktop_point(sx, sy);
-        let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
-        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
+        let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
+        if place.and_then(|p| self.screens[n].spot(slot, p)).is_some_and(|(s, _)| matches!(s.act, Act::TimerStep(_))) {
+            let steps = self.notches(delta);
+            if steps != 0 {
+                self.timer_step(steps as i64);
+            }
+            return;
+        }
+        // Over something that plays the wheel is for that alone.
+        let app = match place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, _)| &s.act) {
+            Some(Act::App(id)) if slot == Slot::Bar(Island::Apps) => self.st.player_of(id).map(|p| p.app.clone()),
+            _ if slot == Slot::Bar(Island::Pill) || slot == Slot::Pop && self.panel() == Some(&What::Player) => self.st.track.as_ref().filter(|t| t.playing).map(|t| t.app.clone()),
+            _ => None,
+        };
+        if let Some(app) = app {
+            let steps = self.notches(delta);
+            if steps != 0 {
+                let _ = self.to.audio.send(audio::Cmd::AppStep(app, steps * 5));
+            }
+            return;
+        }
+        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status | Island::Sound)));
         if bar {
             // Fine wheels send many small steps.
             self.turned += delta;
@@ -618,6 +671,14 @@ impl App {
             }
             return;
         }
+        if let Some(r) = self.screens[n].surface(slot).filter(|s| s.what == What::Chat).map(|s| s.rect) {
+            if self.st.cfg.home.chat_list && x < r.x + crate::views::chat::LIST {
+                let steps = self.notches(delta);
+                return self.chat_wheel(steps);
+            }
+            // Whoever looks back does not want to be pulled to the end.
+            self.st.talk.follow = false;
+        }
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
             let what = s.what.clone();
             s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)
@@ -625,6 +686,13 @@ impl App {
         self.hover = None;
         self.point(n, Some((x, y)));
         self.point_clip();
+    }
+    /// Whole notches of the wheel; what is left over counts for the next time.
+    pub fn notches(&mut self, delta: i32) -> i32 {
+        self.turned += delta;
+        let n = self.turned / 120;
+        self.turned -= n * 120;
+        n
     }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
@@ -636,8 +704,11 @@ impl App {
         self.volume_shown();
     }
     pub fn volume_shown(&mut self) {
-        self.st.volume_until = Some(Instant::now() + Duration::from_millis(1500));
-        self.dirty |= topic::SOUND | topic::PILL;
+        self.dirty |= topic::SOUND;
+        if self.st.cfg.bar.volume_in_pill {
+            self.st.volume_until = Some(Instant::now() + Duration::from_millis(1500));
+            self.dirty |= topic::PILL;
+        }
     }
 
     // Text.
@@ -647,6 +718,7 @@ impl App {
         match self.panel()? {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
+            What::Chat => Some(Field::Chat),
             _ => None,
         }
     }
@@ -779,6 +851,15 @@ impl App {
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
+            Field::Colour => {
+                if let Some(c) = smooth_core::color::Color::typed(self.st.draft(Field::Colour)) {
+                    self.own_colour(c, c.hsl());
+                }
+            }
+            Field::ChatFilter => {
+                self.st.talk.first = 0;
+                self.dirty |= topic::CHAT;
+            }
             _ => {}
         }
     }
@@ -801,7 +882,7 @@ impl App {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::ChatFilter) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);

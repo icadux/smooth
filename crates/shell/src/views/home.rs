@@ -41,6 +41,9 @@ fn agenda_height(st: &State) -> f32 {
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
+    if h.chat {
+        y += 44.0 + 10.0;
+    }
     if h.media && st.track.is_some() {
         y += 116.0 + 10.0;
     }
@@ -78,6 +81,16 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
+    if h.chat {
+        let mut r = a.cut_top(44.0);
+        a.cut_top(10.0);
+        let old = r.cut_right(44.0);
+        r.cut_right(8.0);
+        ui.field(r, Field::Chat, tr("What do you need?"), Some(g::CHAT), 13.5);
+        ui.p.fill(old, 14.0, c.card);
+        ui.p.icon(g::LIST, old, 15.0, c.dim);
+        ui.spot(old, tr("Conversations"), 14.0, Act::Open(What::Chat)).tip = Some(tr("Conversations").into());
+    }
     if h.media && st.track.is_some() {
         media(ui, a.cut_top(116.0));
         a.cut_top(10.0);
@@ -128,7 +141,7 @@ pub fn draw(ui: &mut Ui) {
     }
 }
 
-fn player_target(st: &State, source: &str) -> Option<Act> {
+pub(super) fn player_target(st: &State, source: &str) -> Option<Act> {
     if source.is_empty() {
         return None;
     }
@@ -141,7 +154,7 @@ fn player_target(st: &State, source: &str) -> Option<Act> {
     Some(Act::Launch(st.apps[idx].id.clone()))
 }
 
-fn media(ui: &mut Ui, r: Rect) {
+pub(super) fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
     let tint = music_color(st);
@@ -240,9 +253,26 @@ fn timer(ui: &mut Ui, r: Rect) {
         ui.text(if t.focus { tr("Focus: alerts are quiet") } else { tr("Timer") }, a, 12.5, 400, c.dim);
         return;
     }
-    let focus = a.cut_right(118.0);
-    let m = st.cfg.home.focus_minutes;
-    ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Primary, Act::Focus);
+    if st.timer_pick {
+        ui.icon_button(a.cut_right(34.0), g::CLOSE, tr("Cancel"), Act::TimerPick(false));
+        a.cut_right(6.0);
+        let m = st.cfg.home.timer_minutes;
+        ui.button(a.cut_right(112.0), Some(g::PLAY), tr("Begin"), Kind::Primary, Act::Timer(m * 60));
+        ui.p.icon(g::TIMER, a.cut_left(20.0), 15.0, c.dim);
+        a.cut_left(8.0);
+        // The wheel works on all of it.
+        ui.spot(a, tr("How long"), 10.0, Act::TimerStep(0)).glow = None;
+        let q = a.center(178.0, 34.0);
+        let (less, more) = (rect(q.x, q.y, 34.0, 34.0), rect(q.right() - 34.0, q.y, 34.0, 34.0));
+        for (r, sign, label, steps) in [(less, "−", tr("Shorter"), -1), (more, "+", tr("Longer"), 1)] {
+            ui.p.fill(r, 12.0, c.track);
+            ui.center(sign, r, 18.0, 600, c.text);
+            ui.spot(r, label, 12.0, Act::TimerStep(steps));
+        }
+        ui.center(&format!("{m} {}", tr("min")), q.inset(38.0, 0.0), 18.0, 600, c.text);
+        return;
+    }
+    ui.button(a.cut_right(118.0), Some(g::TIMER), tr("Choose"), Kind::Primary, Act::TimerPick(true));
     a.cut_right(8.0);
     for n in [15, 5] {
         ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} {}", tr("min")), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} {}", tr("Timer"), tr("min"));

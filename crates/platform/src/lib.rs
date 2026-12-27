@@ -5,8 +5,10 @@
 pub mod agents;
 pub mod apps;
 pub mod audio;
+pub mod cache;
 pub mod clipboard;
 pub mod files;
+pub mod game;
 pub mod image;
 pub mod keys;
 pub mod media;

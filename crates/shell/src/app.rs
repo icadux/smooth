@@ -107,6 +107,7 @@ pub struct Unsaved {
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
+    pub chats: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -202,6 +203,8 @@ pub struct App {
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
     pub game: bool,
+    pub mode: crate::game::Mode,
+    pub answer: crate::claude::Answer,
     visible: bool,
     /// The player whose sound moves the bars.
     listening: Option<String>,
@@ -240,12 +243,37 @@ pub fn file(name: &str) -> PathBuf {
     util::data_dir().join(name)
 }
 
+/// The first start takes over the settings and lists of the program this one was made from, as copies. What was
+/// copied stays there: its pictures belong to the other one.
+fn adopt() {
+    let to = util::data_dir();
+    let from = to.with_file_name(smooth_core::ORIGIN);
+    if to.exists() || std::env::var_os("SMOOTH_HOME").is_some() || !from.join("config.toml").is_file() || std::fs::create_dir_all(&to).is_err() {
+        return;
+    }
+    for f in ["config.toml", "todos.json", "events.json", "screen.json"] {
+        let _ = std::fs::copy(from.join(f), to.join(f));
+    }
+    let path = file("config.toml");
+    let mut cfg = Config::load(&path);
+    // Session and week, counting up, instead of one number for each service.
+    cfg.ai.count = smooth_core::config::Count::Used;
+    cfg.ai.detail = smooth_core::config::Detail::Names;
+    cfg.ai.accounts.entry("codex".into()).or_insert(smooth_core::config::Seat::Panel);
+    if !cfg.bar.order.contains(&Island::Sound) {
+        let at = cfg.bar.order.iter().position(|i| *i == Island::Ai).unwrap_or(cfg.bar.order.len());
+        cfg.bar.order.insert(at, Island::Sound);
+    }
+    let _ = cfg.save(&path);
+}
+
 fn power_source_changed(before: Option<power::Battery>, after: Option<power::Battery>) -> bool {
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
 }
 
 impl App {
     pub fn new(run: Run) -> Result<App> {
+        adopt();
         let _ = std::fs::create_dir_all(util::data_dir());
         let cfg = Config::load(&file("config.toml"));
         let look = util::system_look();
@@ -260,6 +288,7 @@ impl App {
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
+        st.talk.chats = store::load(&file("chats.json"));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
@@ -311,6 +340,8 @@ impl App {
             reached: vec![],
             revealed: None,
             game: false,
+            mode: Default::default(),
+            answer: Default::default(),
             visible: true,
             listening: None,
             used: (String::new(), util::now()),
@@ -510,7 +541,7 @@ impl App {
             self.cancel(Tick::Stats);
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+        let home = self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Player));
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
@@ -521,7 +552,7 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until), self.st.brief.as_ref().map(|b| b.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -556,7 +587,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Player)) { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -674,7 +705,7 @@ impl App {
             }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
+                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 30_000 } else { 600_000 });
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -935,6 +966,7 @@ impl App {
                 }
                 st.track = t;
                 self.dirty |= topic::MEDIA;
+                self.game_music();
             }
             Msg::Levels(v) => {
                 let playing = st.track.as_ref().is_some_and(|t| t.playing);
@@ -949,11 +981,17 @@ impl App {
                 // While a slider is being dragged it knows better.
                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
                 if !mine && st.sound != s {
+                    let one = s.turned.clone().filter(|t| st.sound.turned.as_ref() != Some(t));
                     let turned = st.sound.device == s.device && (st.sound.volume, st.sound.muted) != (s.volume, s.muted);
                     st.sound = s;
                     self.dirty |= topic::SOUND;
                     if turned && self.bubble.1.volume(Instant::now()) {
                         self.instead_of_bubble();
+                    }
+                    // Seen in the card anyway if that is open.
+                    if let Some(t) = one.filter(|_| self.st.cfg.bar.volume_in_pill && self.panel() != Some(&What::Player)) {
+                        let name = self.st.app_name(&t.exe);
+                        self.brief(if t.muted { crate::ui::g::MUTE } else { crate::ui::g::SPEAKER }, name, Some(if t.muted { 0.0 } else { t.volume }));
                     }
                 }
             }
@@ -1122,6 +1160,17 @@ impl App {
                 }
                 self.limits();
             }
+            Msg::Cache(sizes, busy) => {
+                let k = &mut st.cache;
+                (k.sizes, k.busy, k.measured, k.measuring) = (Some(sizes), busy, Some(Instant::now()), false);
+                self.dirty |= topic::VIEW;
+            }
+            Msg::Cleaned(n) => {
+                (st.cache.cleaning, st.cache.freed) = (false, Some(n));
+                self.dirty |= topic::VIEW;
+                self.measure_cache();
+            }
+            Msg::Said(id, s) => self.chat_said(id, s),
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
                 if st.update.busy() {
@@ -1492,6 +1541,7 @@ impl App {
             }
         }
         self.covered = covered;
+        self.game_look(front, front_is_game);
         // The settings stay open next to other windows, but not on top of a video.
         if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
@@ -1505,7 +1555,7 @@ impl App {
             let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
-            let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
+            let away = full || self.st.cfg.bar.hide == Hide::Always || self.st.game_mode && self.st.cfg.games.hide_bar || self.reached.contains(&id);
             // It does not leave from under the pointer, except for something that is full screen.
             if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
                 self.revealed = Some(id);
@@ -1684,6 +1734,8 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
+        // These show how loud each program is.
+        let _ = self.to.audio.send(audio::Cmd::Watch(matches!(what, What::Player | What::Windows(_))));
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
         self.soft = true;
@@ -1692,7 +1744,7 @@ impl App {
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         self.st.mixer = false;
-        let watch = matches!(w, What::Quick(Quick::Sound));
+        let watch = matches!(w, What::Quick(Quick::Sound) | What::Windows(_) | What::Player);
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
@@ -1705,7 +1757,19 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
+            What::Chat => {
+                (self.st.talk.first, self.st.talk.rename, self.st.talk.follow) = (0, None, true);
+                self.st.drafts.remove(&Field::ChatFilter);
+                self.reveal = true;
+                self.set_field(Some(Field::Chat));
+            }
+            What::Cache => {
+                self.st.cache.picked = smooth_core::cleanup::Kind::ALL.map(|k| k.usual());
+                self.st.cache.freed = None;
+                self.measure_cache();
+            }
             What::Home => {
+                self.st.timer_pick = false;
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
             }
@@ -1736,7 +1800,7 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::Colour, &c.look.accent)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -1796,6 +1860,10 @@ impl App {
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.focus = None;
+        // Its line about the caches says how much there is; an old answer is good for a while.
+        if what == What::Menu(Menu::Bar) && self.st.cache.measured.is_none_or(|t| t.elapsed() > Duration::from_secs(600)) {
+            self.measure_cache();
+        }
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {
@@ -1836,7 +1904,7 @@ impl App {
         self.dirty |= topic::NOTES;
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        self.st.cfg.alerts.do_not_disturb || self.st.game_mode && self.st.cfg.games.quiet || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -2204,6 +2272,9 @@ impl App {
         if u.screen {
             ok &= store::save(&file("screen.json"), &st.screen).is_ok();
         }
+        if u.chats {
+            ok &= store::save(&file("chats.json"), &st.talk.chats).is_ok();
+        }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
             self.unsaved = u;
@@ -2215,6 +2286,8 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        self.game_mode(false, false);
+        self.answer.stop();
         self.screen_time();
         self.save();
         audio::stop_listening();

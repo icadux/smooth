@@ -56,6 +56,11 @@ pub enum Msg {
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
+    /// How much each cache holds, and who needs theirs right now.
+    Cache(os::cache::Sizes, Option<&'static str>),
+    Cleaned(u64),
+    /// Something about the answer in a conversation.
+    Said(u64, crate::claude::Said),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
@@ -120,6 +125,42 @@ impl Loader {
     }
     pub fn load(&self, key: String, window: Option<isize>) {
         let _ = self.0.send((key, window));
+    }
+}
+
+pub fn measure_cache(link: &Link) {
+    let link = link.clone();
+    thread("cache", move || link.send(Msg::Cache(os::cache::measure(), os::cache::busy())));
+}
+pub fn clean_cache(link: &Link, chosen: [bool; smooth_core::cleanup::KINDS]) {
+    let link = link.clone();
+    thread("clean", move || {
+        let pictures = smooth_core::cleanup::Kind::ALL.iter().position(|k| *k == smooth_core::cleanup::Kind::Thumbnails).unwrap_or(0);
+        let (mut rest, mut only) = (chosen, [false; smooth_core::cleanup::KINDS]);
+        rest[pictures] = false;
+        only[pictures] = chosen[pictures];
+        let mut freed = os::cache::clean(rest);
+        if chosen[pictures] {
+            // Explorer holds on to them for as long as it runs.
+            restart_explorer(|| freed += os::cache::clean(only));
+        }
+        link.send(Msg::Cleaned(freed));
+    });
+}
+/// End Explorer and make sure it comes back. `between`: what has to happen while it is gone.
+pub fn restart_explorer(between: impl FnOnce()) {
+    let bars = os::taskbar::explorer_bars;
+    let mut pids: Vec<u32> = bars().into_iter().map(os::wins::pid).collect();
+    pids.dedup();
+    for p in pids {
+        os::wins::end(p);
+    }
+    std::thread::sleep(Duration::from_millis(250));
+    between();
+    // Windows usually starts it again by itself.
+    std::thread::sleep(Duration::from_secs(3));
+    if bars().is_empty() {
+        os::util::run("explorer.exe", "", false);
     }
 }
 
@@ -386,6 +427,8 @@ pub struct Found {
     pub t3: Option<usize>,
     /// The Claude app writes its limits down here.
     pub claude: bool,
+    /// Whether Claude Code could be asked.
+    pub asked: crate::claude::Ready,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
 }
@@ -416,6 +459,12 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
             all.extend(std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)));
             all.extend(app.and_then(claude_app));
         }
+        let mut asked = Default::default();
+        if cfg.claude && cfg.ask {
+            let (plan, ready) = crate::claude::limits();
+            all.extend(plan);
+            asked = ready;
+        }
         let home = cfg.codex.then(codex_home).flatten();
         let codex_since = home.as_ref().and_then(|p| age(&p.join("auth.json")));
         if let Some(home) = &home {
@@ -426,7 +475,7 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         // It reads all accounts together, so one that stayed behind was removed there.
         let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
         t3.retain(|p| p.seen > newest - 86400);
-        let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, own: vec![] };
+        let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, asked, own: vec![] };
         if cfg.t3 {
             all.extend(t3);
         }
@@ -439,10 +488,13 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
             all.extend(own);
         }
         all = usage::merge(all);
+        if cfg.split {
+            all = usage::split(all);
+        }
         // Claude and Codex first, accounts of one service together.
         let maker: Vec<String> = all.iter().map(|p| p.maker.clone()).collect();
         all.sort_by_key(|p| match p.id.as_str() {
-            "claude" => 0,
+            "claude" | usage::SESSION | usage::WEEK => 0,
             "codex" => 1,
             _ => 2 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
         });

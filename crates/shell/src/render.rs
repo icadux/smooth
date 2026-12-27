@@ -88,6 +88,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "own-colour" => {
+            let c = Color::parse("#c45cff")?;
+            st.cfg.look.accent = c.hex();
+            st.pal = Palette::new(st.pal.dark, c, st.cfg.look.tint);
+            st.drafts.insert(Field::Colour, smooth_core::edit::TextBox::new(&c.hex()));
+            What::Settings(page("look")?)
+        }
+        "bar-speakers" => {
+            st.sound.device = "b".into();
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;
@@ -150,12 +161,60 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "windows" => What::Windows("Notes".into()),
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
-            st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true });
+            st.players.push(os::media::Player {
+                key: 1,
+                app: id.into(),
+                title: String::new(),
+                artist: String::new(),
+                playing: name == "media-preview",
+                can_play_pause: true,
+                can_prev: true,
+                can_next: true,
+            });
             st.owner.insert(401, id.into());
             st.wins.push(os::wins::Win { hwnd: 401, title: "Northern Lights – The Quiet Hours".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: true, monitor: 1 });
             What::Windows(id.into())
         }
         "carried" => What::Carried(61),
+        "timer-pick" => {
+            st.timer_pick = true;
+            What::Home
+        }
+        "menu-bar" => What::Menu(Menu::Bar),
+        "chat" | "chat-new" | "chat-busy" => {
+            use smooth_core::chat::{Chat, Message};
+            let said = |mine, text: &str| Message { mine, text: text.into(), failed: false };
+            let chat = |id, ago: i64, title: &str, messages| Chat { id, title: title.into(), at: st.now - ago * 86400, messages, ..Default::default() };
+            let busy = name == "chat-busy";
+            st.talk.chats = vec![
+                chat(4, 0, "Three names for a summer campaign", vec![said(true, "I need three names for a summer campaign of a phone shop"), said(false, "Here are three:\n\n- **Verão em Dia**: says that the phone is ready for the holidays\n- **Sol na Tela**: short, and easy to read on a banner\n- **Troca de Verão**: tells at once that there is a trade-in\n\nThe second one works best in a vertical video, because it fits in one line."), said(true, "Make the second one shorter"), said(false, if busy { "" } else { "**Sol na Tela** is already three words. Shorter still: *Tela Sol*." })]),
+                chat(3, 0, "Reply to a client about a deadline", vec![]),
+                chat(2, 1, "Which codec for Instagram", vec![]),
+                chat(1, 4, "Shopping list for the weekend", vec![]),
+            ];
+            st.talk.open = (name != "chat-new").then_some(4);
+            st.talk.busy = busy.then_some(4);
+            What::Chat
+        }
+        "player" => {
+            let player = |key, app: &str, title: &str| os::media::Player {
+                key,
+                app: app.into(),
+                title: title.into(),
+                artist: String::new(),
+                playing: true,
+                can_play_pause: true,
+                can_prev: true,
+                can_next: true,
+            };
+            st.players = vec![player(1, &st.track.as_ref().map_or(String::new(), |t| t.app.clone()), ""), player(2, "notepad.exe", "A video about knots")];
+            What::Player
+        }
+        "cache" | "cache-busy" => {
+            st.cache.picked = smooth_core::cleanup::Kind::ALL.map(|k| k.usual());
+            st.cache.busy = (name == "cache-busy").then_some("After Effects");
+            What::Cache
+        }
         "quick" => What::Quick(Quick::Main),
         "tray-quick" | "tray-pins" | "tray-bar" => {
             for (id, label) in [
@@ -203,6 +262,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
+        "game" => {
+            (st.game_mode, st.cfg.games.music) = (true, true);
+            What::Quick(Quick::Game)
+        }
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
@@ -226,6 +289,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
+                    "chat" => st.talk.busy = Some(1),
+                    "brief" => st.brief = Some(Brief { glyph: g::CHAT, text: tr("Claude has answered").into(), level: None, until: soon }),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }
@@ -489,7 +554,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Sound, Island::Ai, Island::Disk, Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
@@ -554,6 +619,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             st.wins.push(os::wins::Win { hwnd: *w, title: title.into(), aumid: t.id.clone(), exe: String::new(), pid: 1, minimized: w % 4 == 3, monitor: 1 });
         }
     }
+    st.cache.sizes = Some([18_400_000_000, 46_100_000_000, 9_300_000_000, 2_100_000_000, 410_000_000, 1_300_000_000, 5_200_000_000]);
     st.active = 21;
     st.attention.insert(61);
     st.switch = st.wins.iter().map(|w| w.hwnd).collect();
@@ -589,6 +655,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         muted: false,
         device: "a".into(),
         devices: vec![dev("a", "Headphones", true), dev("b", "Desk speakers", false)],
+        turned: None,
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
